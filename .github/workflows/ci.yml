@@ -4,14 +4,16 @@
 #
 # On Linux the test suite runs whole. With one Python, as `task test` does locally: it starts
 # its own PostgreSQL 18 containers with testcontainers (tests/conftest.py), the TLS-only one
-# included. The macOS runners have no Docker: there it runs against a PostgreSQL of the runner's
-# own (.github/scripts/native-postgres.sh), without the TLS tests (skipped), the pgbouncer tests
-# and the two files that pause, kill and restart a server container of their own.
+# included. The macOS runners have no Docker, and the Windows runners no Linux containers: there
+# it runs against a PostgreSQL of the runner's own (.github/scripts/native-postgres.sh), without
+# the TLS tests (skipped), the pgbouncer tests and the two files that pause, kill and restart a
+# server container of their own.
 #
-# On a pull request only the Python 3.14 tests run, on Linux x86_64 and macOS, on PostgreSQL 18.
-# Pushes to main, and pull requests with the `full-ci` label, run every test: one Linux x86_64
-# job for every supported Python and the other supported PostgreSQL majors (15, 16, 17), all at
-# once, each serially against servers of its own, and Linux aarch64 and macOS on Python 3.14.
+# On a pull request only the Python 3.14 tests run, on Linux x86_64, macOS and Windows, on
+# PostgreSQL 18 (17 on Windows). Pushes to main, and pull requests with the `full-ci` label, run
+# every test: one Linux x86_64 job for every supported Python and the other supported PostgreSQL
+# majors (15, 16, 17), all at once, each serially against servers of its own, and Linux aarch64,
+# macOS and Windows on Python 3.14.
 #
 # Branch protection need only require "CI passed", which fails unless every other job passed.
 name: CI
@@ -79,7 +81,8 @@ jobs:
           echo "code=$code" | tee -a "$GITHUB_OUTPUT"
           echo "deps=$deps" | tee -a "$GITHUB_OUTPUT"
       # The test job's matrix: on pushes to main and on pull requests with the `full-ci` label
-      # the entries marked `full`, otherwise the one marked `pr` (test-macos runs on both).
+      # the entries marked `full`, otherwise the one marked `pr` (test-macos and test-windows run
+      # on both).
       - id: scope
         env:
           FULL_CI_LABEL: ${{ contains(github.event.pull_request.labels.*.name, 'full-ci') }}
@@ -306,6 +309,58 @@ jobs:
         if: failure()
         run: cat "$RUNNER_TEMP/postgres/server.log"
 
+  # As test-macos: the Windows runners run no Linux containers. The tests run on a selector
+  # event loop (tests/conftest.py): fastpg refuses the proactor loop, Windows' default.
+  test-windows:
+    name: Test (Windows x86_64, Python 3.14)
+    needs: changes
+    if: needs.changes.outputs.code == 'true'
+    runs-on: windows-2025
+    timeout-minutes: 60
+    defaults:
+      run:
+        shell: bash
+    env:
+      FASTPG_DSN: postgresql://fastpg:fastpg@127.0.0.1:55432/fastpg
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: go-task/setup-task@a00fbb05ce67b35648be3c78cbc9fd85354c757e # v2.2.0
+        with:
+          version: ${{ env.TASK_VERSION }}
+      - uses: astral-sh/setup-uv@68559e99cc807c1eb7e9238fd43a15bba460eec2 # v10.3.3
+        with:
+          version: ${{ env.UV_VERSION }}
+          enable-cache: true
+          cache-python: true
+          save-cache: ${{ github.ref == 'refs/heads/main' }}
+      - name: Install Rust (rust-toolchain.toml)
+        run: rustup toolchain install
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        with:
+          workspaces: native -> target
+          save-if: ${{ github.ref == 'refs/heads/main' }}
+      - name: Build (uv sync)
+        run: uv sync
+      # The Rust unit tests link Python's DLL, which Windows looks for on PATH.
+      - name: Put Python's DLL on PATH
+        run: uv run --no-sync python -c "import sys; print(sys.base_prefix)" >> "$GITHUB_PATH"
+      # The runner's own PostgreSQL, 17 (PGBIN is its bin directory): the tests marked
+      # min_server(18) skip.
+      - name: Start PostgreSQL 17
+        run: |
+          PATH="$(cygpath "$PGBIN"):$PATH" \
+            bash .github/scripts/native-postgres.sh "$RUNNER_TEMP/postgres" 55432
+      # Serially: every worker would share this one server (not yet reliable in parallel).
+      - name: Test
+        run: >-
+          task test PARALLEL=-n0 -- -ra --ignore tests/test_pgbouncer.py
+          --ignore tests/test_network_server.py --ignore tests/test_network_stall.py
+      - name: Show the server's log
+        if: failure()
+        run: cat "$RUNNER_TEMP/postgres/server.log"
+
   # Known vulnerabilities (RustSec), licences, duplicate versions and sources of the Rust
   # dependencies, as native/deny.toml sets out; and that THIRD_PARTY_LICENSES is what
   # `task licences` (cargo-about, native/about.toml) writes for the current Cargo.lock.
@@ -340,7 +395,7 @@ jobs:
   ci-passed:
     name: CI passed
     if: always()
-    needs: [changes, checks, test, test-macos, deny]
+    needs: [changes, checks, test, test-macos, test-windows, deny]
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     steps:
@@ -361,7 +416,7 @@ jobs:
             echo "$job: $result"
             case "$job/$result" in
               */success) continue ;;
-              test/skipped | test-macos/skipped) [ "$CODE" = false ] && continue ;;
+              test/skipped | test-macos/skipped | test-windows/skipped) [ "$CODE" = false ] && continue ;;
               deny/skipped) [ "$DEPS" = false ] && continue ;;
             esac
             echo "::error::$job ended with: $result"

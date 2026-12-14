@@ -55,6 +55,8 @@ async def main() -> None:
 asyncio.run(main())
 ```
 
+On Windows, run it with `asyncio.run(main(), loop_factory=asyncio.SelectorEventLoop)`.
+
 ## Arrays
 
 Array columns come back as lists, and lists go in as arrays:

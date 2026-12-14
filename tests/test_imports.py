@@ -30,7 +30,11 @@ async def main(dsn: str) -> None:
     assert row == Row(id=1, name="name")
 
 
-asyncio.run(main(sys.argv[1]))
+# fastpg refuses the proactor loop, Windows' default.
+asyncio.run(
+    main(sys.argv[1]),
+    loop_factory=asyncio.SelectorEventLoop if sys.platform == "win32" else None,
+)
 """
 
 _REPORT = """

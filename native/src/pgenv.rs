@@ -8,9 +8,10 @@
 //!   libpq's `passwordFromFile` (`fe-connect.c`): the password, when neither the DSN nor
 //!   `PGPASSWORD` gives one.
 //! * With no host and no user from either, libpq's defaults: the local unix socket
-//!   ([`socket_dir`]) and the OS user's login name ([`os_user`]).
+//!   ([`socket_dir`]; `localhost` on Windows) and the OS user's login name ([`os_user`]).
 
 use std::fs;
+#[cfg(unix)]
 use std::os::unix::fs::PermissionsExt;
 use std::path::{Path, PathBuf};
 
@@ -25,8 +26,17 @@ pub fn process_env(name: &str) -> Option<String> {
 
 /// `~/.pgpass`: `HOME`, else the user's home directory from the password database, as in
 /// libpq.
+#[cfg(unix)]
 pub fn default_passfile() -> Option<PathBuf> {
     std::env::home_dir().map(|home| home.join(".pgpass"))
+}
+
+/// `%APPDATA%\postgresql\pgpass.conf`, as in libpq.
+#[cfg(windows)]
+pub fn default_passfile() -> Option<PathBuf> {
+    std::env::var_os("APPDATA")
+        .filter(|dir| !dir.is_empty())
+        .map(|dir| PathBuf::from(dir).join(r"postgresql\pgpass.conf"))
 }
 
 /// What the password file gave.
@@ -37,28 +47,33 @@ pub enum Passfile {
     /// No line matches, or there is no file (or it can't be read).
     Nothing,
     /// The file is ignored, for this reason (libpq warns about it on stderr).
+    #[cfg(unix)]
     Ignored(String),
 }
 
 /// Look up the password for `host`, `port`, `dbname` and `user` in the password file at
 /// `path`. As in libpq: a file that is not a plain file, or that the group or others have any
 /// access to, is ignored with a warning; one that is missing or unreadable is ignored quietly.
+/// On Windows, as in libpq, the file is not checked (its directory is private to the user).
 pub fn lookup(path: &Path, host: &str, port: u16, dbname: &str, user: &str) -> Passfile {
-    let Ok(meta) = fs::metadata(path) else {
-        return Passfile::Nothing;
-    };
-    if !meta.is_file() {
-        return Passfile::Ignored(format!(
-            "password file \"{}\" is not a plain file",
-            path.display()
-        ));
-    }
-    if meta.permissions().mode() & 0o077 != 0 {
-        return Passfile::Ignored(format!(
-            "password file \"{}\" has group or world access; permissions should be u=rw \
-             (0600) or less",
-            path.display()
-        ));
+    #[cfg(unix)]
+    {
+        let Ok(meta) = fs::metadata(path) else {
+            return Passfile::Nothing;
+        };
+        if !meta.is_file() {
+            return Passfile::Ignored(format!(
+                "password file \"{}\" is not a plain file",
+                path.display()
+            ));
+        }
+        if meta.permissions().mode() & 0o077 != 0 {
+            return Passfile::Ignored(format!(
+                "password file \"{}\" has group or world access; permissions should be u=rw \
+                 (0600) or less",
+                path.display()
+            ));
+        }
     }
     let Ok(text) = fs::read(path) else {
         return Passfile::Nothing;
@@ -99,6 +114,7 @@ pub fn socket_dir<'a>(dirs: &[&'a str], port: u16) -> Result<&'a str, String> {
 
 /// The login name of the effective user, from the password database: libpq's default user
 /// (it doesn't read `USER`).
+#[cfg(unix)]
 pub fn os_user() -> Result<String, String> {
     // SAFETY: `geteuid` has no preconditions and cannot fail.
     let uid = unsafe { libc::geteuid() };
@@ -134,6 +150,13 @@ pub fn os_user() -> Result<String, String> {
         let name = unsafe { std::ffi::CStr::from_ptr(pwd.pw_name) };
         return Ok(name.to_string_lossy().into_owned());
     }
+}
+
+/// The user's login name from `USERNAME`: libpq's default user (it calls `GetUserName`).
+#[cfg(windows)]
+pub fn os_user() -> Result<String, String> {
+    process_env("USERNAME")
+        .ok_or_else(|| "user name lookup failure: USERNAME is not set".to_owned())
 }
 
 /// The password of the first line of `text` whose first four fields match `keys` (host,
@@ -276,6 +299,7 @@ mod tests {
         assert_eq!(found("*:*:*:*:", KEYS).as_deref(), Some(""));
     }
 
+    #[cfg(unix)]
     fn passfile(name: &str, text: &str, mode: u32) -> PathBuf {
         let path =
             std::env::temp_dir().join(format!("fastpg-pgpass-{}-{name}", std::process::id()));
@@ -286,6 +310,7 @@ mod tests {
     }
 
     #[test]
+    #[cfg(unix)]
     fn a_file_others_can_access_is_ignored() {
         let text = "*:*:*:*:pw\n";
         let private = passfile("private", text, 0o600);
@@ -311,6 +336,7 @@ mod tests {
     }
 
     #[test]
+    #[cfg(unix)]
     fn a_default_socket_directory_is_looked_up_as_localhost() {
         let path = passfile(
             "socket",
@@ -332,6 +358,7 @@ mod tests {
     }
 
     #[test]
+    #[cfg(unix)]
     fn the_first_directory_holding_the_socket_is_used() {
         let base = std::env::temp_dir().join(format!("fastpg-sockets-{}", std::process::id()));
         let text = |name: &str| base.join(name).to_string_lossy().into_owned();
@@ -363,6 +390,7 @@ mod tests {
     }
 
     #[test]
+    #[cfg(unix)]
     fn the_os_user_is_the_effective_users_login_name() {
         let out = std::process::Command::new("id")
             .arg("-un")

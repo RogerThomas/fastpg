@@ -25,6 +25,7 @@ classifiers = [
     "Framework :: AsyncIO",
     "Intended Audience :: Developers",
     "Operating System :: MacOS",
+    "Operating System :: Microsoft :: Windows",
     "Operating System :: POSIX",
     "Operating System :: POSIX :: Linux",
     "Programming Language :: Python :: 3",
@@ -94,7 +95,7 @@ dev = [
     "rich>=15.0.0",
     "ruff>=0.17.0",
     "testcontainers>=4.15.0",
-    "uvloop>=0.23.0",
+    "uvloop>=0.23.0; sys_platform != 'win32'", # no Windows build
     "yeetr>=2026.9.18",
 ]
 docs = ["mkdocstrings[python]>=1.0.7", "zensical>=0.0.69"]

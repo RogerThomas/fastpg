@@ -5,6 +5,7 @@ no forwarder in user space can arrange (its kernel acknowledges them): these tes
 that every connection takes the keys, and how they're read.
 """
 
+import sys
 from pathlib import Path
 from urllib.parse import urlsplit, urlunsplit
 
@@ -83,6 +84,7 @@ async def test_tls_connections_take_the_keys(tls_server: tuple[str, Path]) -> No
         assert await conn.select_one("SELECT 1") == (1,)
 
 
+@pytest.mark.skipif(sys.platform == "win32", reason="Python has no AF_UNIX on Windows")
 async def test_unix_socket_ignores_the_keys(unix_dsn: str) -> None:
     keyed = with_params(
         unix_dsn,
@@ -118,6 +120,7 @@ async def test_invalid_values_raise_for_a_pool(dsn: str) -> None:
         await fastpg.create_pool(with_params(dsn, keepalives_idle="x"))
 
 
+@pytest.mark.skipif(sys.platform == "win32", reason="Python has no AF_UNIX on Windows")
 async def test_invalid_values_raise_for_a_unix_socket(unix_dsn: str) -> None:
     with pytest.raises(fastpg.InterfaceError, match="keepalives_count"):
         await fastpg.connect(with_params(unix_dsn, keepalives_count="x"))

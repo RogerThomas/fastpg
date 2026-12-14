@@ -26,6 +26,7 @@ use pyo3::types::PyString;
 /// `CLOCK_UPTIME_RAW` on macOS, `CLOCK_MONOTONIC` on Linux), so a laptop asleep all night
 /// would wake with its connections only seconds idle, though the server or the network has
 /// long since dropped them: `max_idle` wouldn't close them.
+#[cfg(unix)]
 fn clock_ns() -> i64 {
     #[cfg(target_vendor = "apple")]
     const CLOCK: libc::clockid_t = libc::CLOCK_MONOTONIC;
@@ -38,6 +39,17 @@ fn clock_ns() -> i64 {
     // SAFETY: `ts` is a valid timespec to write to, and `CLOCK` exists on this platform.
     unsafe { libc::clock_gettime(CLOCK, &raw mut ts) };
     ts.tv_sec * 1_000_000_000 + ts.tv_nsec
+}
+
+/// Nanoseconds since the first call, on `Instant`'s clock: on Windows that is
+/// `QueryPerformanceCounter`, which counts time asleep (Microsoft documents it does).
+#[cfg(windows)]
+fn clock_ns() -> i64 {
+    static START: std::sync::OnceLock<std::time::Instant> = std::sync::OnceLock::new();
+    START
+        .get_or_init(std::time::Instant::now)
+        .elapsed()
+        .as_nanos() as i64
 }
 
 /// `old + (service - old) // 4`, with Python's floor division.

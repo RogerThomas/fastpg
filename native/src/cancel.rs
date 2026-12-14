@@ -33,7 +33,7 @@ use xitca_postgres::Config;
 
 use crate::connection::{Outcome, Request, Shared, plain_request};
 use crate::errors::QueryError;
-use crate::event_loop::{IoState, LoopSocket};
+use crate::event_loop::{IoState, LoopSocket, RawSocket};
 use crate::tls::{self, TlsOptions};
 
 /// A connection's cancel state (part of `connection::Shared`).
@@ -235,7 +235,7 @@ impl Cancel {
     fn send(
         &self,
         py: Python<'_>,
-        fd: i32,
+        fd: RawSocket,
         unix: bool,
         add_writer: Py<PyAny>,
         remove_writer: Py<PyAny>,

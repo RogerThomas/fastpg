@@ -19,8 +19,6 @@ bytes = "1"
 fallible-iterator = "0.2"
 pyo3 = "0.30"
 itoa = "1"
-# `clock_gettime` on a clock that counts sleep (`router.rs`).
-libc = "0.2"
 memchr = "2"
 percent-encoding = "2"
 postgres-protocol = "0.6"
@@ -49,6 +47,10 @@ unwrap_used = "deny"
 [profile.release]
 lto = "fat"
 codegen-units = 1
+
+[target.'cfg(unix)'.dependencies]
+# `clock_gettime` on a clock that counts sleep (`router.rs`), `getpwuid_r` (`pgenv.rs`).
+libc = "0.2"
 
 [target.'cfg(target_env = "musl")'.dependencies]
 mimalloc = { version = "0.1", default-features = false, features = ["local_dynamic_tls"] }

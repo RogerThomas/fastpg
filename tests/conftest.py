@@ -23,7 +23,14 @@ from typing import Any, cast
 from urllib.parse import urlsplit, urlunsplit
 
 import pytest
-from faults import PG_IMAGE, DisposableServer, FaultProxy, disposable_server, with_params
+from faults import (
+    PG_IMAGE,
+    DisposableServer,
+    FaultProxy,
+    disposable_server,
+    run_on_selector_loop,
+    with_params,
+)
 from testcontainers.core.container import DockerContainer
 from testcontainers.core.network import Network
 
@@ -38,6 +45,14 @@ def pytest_report_header() -> str | None:
     if collect_ignore:
         return "skipping test_templates.py: t-string queries need Python 3.14 or later"
     return None
+
+
+if sys.platform == "win32":
+
+    def pytest_asyncio_loop_factories() -> dict[str, type[asyncio.AbstractEventLoop]]:
+        """pytest-asyncio's loops on Windows: selector loops, as fastpg refuses the proactor loop
+        (Windows' default). Elsewhere the hook is undefined: pytest-asyncio's own default."""
+        return {"selector": asyncio.SelectorEventLoop}
 
 
 @dataclass(slots=True)
@@ -133,7 +148,7 @@ def _running(container: DockerContainer, password: str) -> Generator[str]:
         host, port = container.get_container_host_ip(), container.get_exposed_port(5432)
         dsn = f"postgresql://fastpg:{password}@{host}:{port}/fastpg"
         try:
-            asyncio.run(_wait_until_ready(dsn))
+            run_on_selector_loop(_wait_until_ready(dsn))
         except TimeoutError as error:
             error.add_note(b"".join(container.get_logs()).decode())
             raise
@@ -170,7 +185,7 @@ async def _server_version_num(dsn: str) -> int:
 @pytest.fixture(scope="session")
 def server_version_num(dsn: str) -> int:
     """The test server's version as a number: 150019 for 15.19."""
-    return asyncio.run(_server_version_num(dsn))
+    return run_on_selector_loop(_server_version_num(dsn))
 
 
 @pytest.fixture(autouse=True)
@@ -316,7 +331,7 @@ def edge_server(container_password: str) -> Iterator[DisposableServer]:
     shared one (``FASTPG_DSN`` or the `dsn` container)."""
     name = f"fastpg-edge-net-{secrets.token_hex(4)}"
     with disposable_server(container_password, name) as server:
-        asyncio.run(server.ready(60))
+        run_on_selector_loop(server.ready(60))
         yield server
 
 

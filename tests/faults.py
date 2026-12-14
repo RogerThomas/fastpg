@@ -5,6 +5,7 @@
   refuses new connections or leaves them hanging.
 * `DisposableServer`: a PostgreSQL container of the tests' own, to pause, kill and restart.
 * `skip_ahead`: moves the event loop's clock forward, to fire long timeouts at once.
+* `run_on_selector_loop`: ``asyncio.run``, on a selector loop on Windows too.
 """
 
 import asyncio
@@ -12,10 +13,12 @@ import contextlib
 import os
 import socket
 import struct
+import sys
 import time
-from collections.abc import Callable, Generator
+from collections.abc import Callable, Coroutine, Generator
 from dataclasses import dataclass, field
 from functools import partial
+from typing import Any
 from urllib.parse import urlsplit, urlunsplit
 
 import pytest
@@ -27,6 +30,14 @@ import fastpg
 # the suite on other PostgreSQL majors by setting FASTPG_PG_IMAGE. Keep the default in step with
 # docker-compose.yml's.
 PG_IMAGE = os.environ.get("FASTPG_PG_IMAGE", "postgres:18.6-trixie")
+
+
+def run_on_selector_loop[T](coro: Coroutine[Any, Any, T]) -> T:
+    """``asyncio.run(coro)``, on a selector loop on Windows too: fastpg refuses the proactor
+    loop, Windows' default."""
+    if sys.platform == "win32":
+        return asyncio.run(coro, loop_factory=asyncio.SelectorEventLoop)
+    return asyncio.run(coro)
 
 
 def with_params(dsn: str, **params: str) -> str:
@@ -268,7 +279,7 @@ class FaultProxy:
             upstream_writer.write(await _read_only_startup(reader))
         for side in (writer, upstream_writer):
             sock = side.get_extra_info("socket")
-            if sock.family != socket.AF_UNIX:
+            if sock.family in {socket.AF_INET, socket.AF_INET6}:  # no AF_UNIX on Windows
                 sock.setsockopt(socket.IPPROTO_TCP, socket.TCP_NODELAY, 1)
         link = _Link(writer, upstream_writer)
         self._links.append(link)

@@ -6,21 +6,22 @@
 # trusts this file by name, so it all happens here.)
 #
 # Builds the wheels and the sdist in one job per runner image (Linux x86_64, which also builds the
-# sdist, Linux aarch64, macOS arm64 and macOS x86_64), each uploaded with its SHA-256 as soon as
-# it's built, and tests them in the same job (.github/scripts/test-wheel.sh: tests/smoke.py, then
-# the test suite against the installed wheel), each wheel on the Python it's for, every Python at
-# once, each serially against a server of its own; then the `timing` tests alone, on Python 3.14.
+# sdist, Linux aarch64, macOS arm64, macOS x86_64 and Windows x86_64), each uploaded with its
+# SHA-256 as soon as it's built, and tests them in the same job (.github/scripts/test-wheel.sh:
+# tests/smoke.py, then the test suite against the installed wheel), each wheel on the Python it's
+# for, every Python at once, each serially against a server of its own; then the `timing` tests
+# alone, on Python 3.14.
 #
-# Every set of wheels is built with profile-guided optimisation (PGO), in its own job, from a
-# profile of its own (a profile from another OS or libc loses most of the gain): first a wheel
-# for Python 3.14 instrumented to count what runs (-Cprofile-generate), which runs the training
-# against a server of its own (.github/scripts/pgo-train.sh: the benchmark suite in benchmarks/
-# and bench/writes.py, which between them use every feature: a new feature needs a benchmark
-# there, or PGO can make it slower; musl's in Alpine). Its counts are
-# merged into one profile (pgo-merge.sh), which the wheels for every Python are then built with
-# (-Cprofile-use). The instrumented wheel is thrown away. rustc only warns when a profile doesn't
-# fit, so the build fails instead (rustc-pgo.sh, pgo-check.sh) if the profile is missing, empty or
-# unreadable, or doesn't match the 3.14 wheel's code; no wheel is uploaded then.
+# Every set of wheels but Windows's is built with profile-guided optimisation (PGO), in its own
+# job, from a profile of its own (a profile from another OS or libc loses most of the gain): first
+# a wheel for Python 3.14 instrumented to count what runs (-Cprofile-generate), which runs the
+# training against a server of its own (.github/scripts/pgo-train.sh: the benchmark suite in
+# benchmarks/ and bench/writes.py, which between them use every feature: a new feature needs a
+# benchmark there, or PGO can make it slower; musl's in Alpine). Its counts are merged into one
+# profile (pgo-merge.sh), which the wheels for every Python are then built with (-Cprofile-use).
+# The instrumented wheel is thrown away. rustc only warns when a profile doesn't fit, so the build
+# fails instead (rustc-pgo.sh, pgo-check.sh) if the profile is missing, empty or unreadable, or
+# doesn't match the 3.14 wheel's code; no wheel is uploaded then.
 #
 # When a release was created, once every build and test passed,
 # it publishes them all to PyPI with trusted publishing, checking first that each SHA-256 still
@@ -32,10 +33,10 @@
 #
 # Wheels for CPython 3.13, 3.14 and 3.15 and the free-threaded 3.14t and 3.15t (which fastpg runs
 # with the GIL back on; no 3.13t, where free threading was experimental: ADR 0011), on Linux
-# (manylinux_2_28 and musllinux_1_2, x86_64 and aarch64) and macOS (x86_64 and arm64): the
-# platforms ADR 0011 supports; not Windows, whose default event loop has no add_reader. Not abi3: the extension builds Structs, tuples and lists in place through CPython's
-# object layouts (native/src/decode.rs, structs.rs), outside the limited API, and an abi3 wheel
-# doesn't load on a free-threaded Python anyway.
+# (manylinux_2_28 and musllinux_1_2, x86_64 and aarch64), macOS (x86_64 and arm64) and Windows
+# (x86_64; no arm64 yet): the platforms ADR 0011 supports. Not abi3: the extension builds Structs,
+# tuples and lists in place through CPython's object layouts (native/src/decode.rs, structs.rs),
+# outside the limited API, and an abi3 wheel doesn't load on a free-threaded Python anyway.
 name: Release
 
 on:
@@ -568,17 +569,110 @@ jobs:
             echo "::endgroup::"
           done
 
+  # Windows x86_64, built natively and tested there, as macOS. Without PGO: the profile-guided
+  # builds run rustc through rustc-pgo.sh, a shell script, which cargo can't run on Windows.
+  windows:
+    name: Build and test Windows x86_64
+    needs: [release-please, packaging]
+    if: >-
+      ${{ !cancelled() && needs.release-please.result != 'failure' &&
+      (github.event_name != 'push' || needs.release-please.outputs.release_created == 'true') &&
+      (github.event_name != 'pull_request' || needs.packaging.outputs.build == 'true') }}
+    runs-on: windows-2025
+    timeout-minutes: 60
+    env:
+      # The runner's own PostgreSQL (no Linux containers on Windows), as on macOS.
+      PYTEST_ADDOPTS: >-
+        --ignore tests/test_pgbouncer.py
+        --ignore tests/test_network_server.py --ignore tests/test_network_stall.py
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      # A wheel for each of these Pythons, which maturin is given by path.
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        id: python313
+        with:
+          python-version: "3.13"
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        id: python314
+        with:
+          python-version: "3.14"
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        id: python314t
+        with:
+          python-version: "3.14t"
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        id: python315
+        with:
+          python-version: "3.15"
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        id: python315t
+        with:
+          python-version: "3.15t"
+      # The image's PostgreSQL (its bin directory in PGBIN), one for each Python, on ports 55432
+      # to 55436.
+      - name: Start PostgreSQL
+        run: |
+          PATH="$(cygpath "$PGBIN"):$PATH"
+          for n in 0 1 2 3 4; do
+            sh .github/scripts/native-postgres.sh "$RUNNER_TEMP/postgres-$n" $((55432 + n))
+          done
+      - uses: astral-sh/setup-uv@68559e99cc807c1eb7e9238fd43a15bba460eec2 # v10.3.3
+        with:
+          version: ${{ env.UV_VERSION }}
+          enable-cache: false # no caches in a workflow that publishes
+      - name: Build
+        id: build
+        uses: PyO3/maturin-action@e83996d129638aa358a18fbd1dfb82f0b0fb5d3b # v1.51.0
+        with:
+          maturin-version: ${{ env.MATURIN_VERSION }}
+          target: x86_64-pc-windows-msvc
+          args: >-
+            --release --locked --out dist --interpreter
+            ${{ steps.python313.outputs.python-path }}
+            ${{ steps.python314.outputs.python-path }}
+            ${{ steps.python314t.outputs.python-path }}
+            ${{ steps.python315.outputs.python-path }}
+            ${{ steps.python315t.outputs.python-path }}
+      - name: Record the SHA-256
+        id: sha256
+        if: ${{ !cancelled() && steps.build.outcome == 'success' }}
+        run: sh .github/scripts/sha256.sh record dist/*.whl
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: ${{ !cancelled() && steps.sha256.outcome == 'success' }}
+        with:
+          name: dist-x86_64-pc-windows-msvc
+          path: dist/
+          if-no-files-found: error
+      - name: Test
+        if: ${{ !cancelled() && steps.build.outcome == 'success' }}
+        # On the Pythons uv downloads, as on macOS.
+        env:
+          UV_PYTHON_PREFERENCE: only-managed
+        run: sh .github/scripts/test-wheel.sh dist 3.13 3.14 3.14t 3.15 3.15t
+      - name: Show the servers' logs
+        if: failure()
+        run: |
+          for n in 0 1 2 3 4; do
+            echo "::group::Server $n"
+            cat "$RUNNER_TEMP/postgres-$n/server.log"
+            echo "::endgroup::"
+          done
+
   publish:
     name: Publish to PyPI
     # !cancelled(): without it, `if` also needs every job further up to have succeeded, and the
     # pull-request-only `packaging` job is skipped on a push, so the publish would be too.
     if: >-
       ${{ !cancelled() && needs.release-please.outputs.release_created == 'true' &&
-      needs.linux.result == 'success' && needs.macos.result == 'success' }}
+      needs.linux.result == 'success' && needs.macos.result == 'success' &&
+      needs.windows.result == 'success' }}
     needs:
       - release-please
       - linux
       - macos
+      - windows
     runs-on: ubuntu-24.04
     timeout-minutes: 15
     environment:

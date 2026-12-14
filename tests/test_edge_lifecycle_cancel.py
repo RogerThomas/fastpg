@@ -12,6 +12,7 @@ import random
 import secrets
 import socket
 import struct
+import sys
 from collections.abc import AsyncIterator, Coroutine, Iterator
 from pathlib import Path
 from typing import Any, LiteralString
@@ -472,6 +473,7 @@ async def test_asyncio_timeout_around_queries(
 # --- connecting -----------------------------------------------------------------------------
 
 
+@pytest.mark.skipif(sys.platform == "win32", reason="counts open fds in /dev/fd")
 async def test_connect_cancelled_at_random_points_leaks_nothing(
     conn: fastpg.Connection,
     dsn: str,
@@ -489,6 +491,7 @@ async def test_connect_cancelled_at_random_points_leaks_nothing(
     assert loop_errors.messages() == []
 
 
+@pytest.mark.skipif(sys.platform == "win32", reason="counts open fds in /dev/fd")
 @pytest.mark.parametrize("sslmode", ["disable", "require"])
 async def test_connect_timeout_against_a_silent_server_closes_the_socket(
     silent_server: socket.socket,
@@ -511,6 +514,7 @@ async def test_connect_timeout_against_a_silent_server_closes_the_socket(
     assert _open_fds() == fds
 
 
+@pytest.mark.skipif(sys.platform == "win32", reason="counts open fds in /dev/fd")
 @pytest.mark.timeout(60)
 async def test_tls_connect_cancelled_at_random_points_leaks_nothing(
     tls_server: tuple[str, Any],

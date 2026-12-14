@@ -28,4 +28,5 @@ sequential lookup, against 33-35 µs for asyncpg.
   under a one-CPU limit.
 - A connection is bound to the loop that opened it; it must not be used from another
   thread or after `fork()`.
-- Windows is unsupported ([ADR 0011](0011-scope-and-platform.md)).
+- On Windows it needs a selector event loop: the default proactor loop has no `add_reader`
+  ([ADR 0011](0011-scope-and-platform.md)).

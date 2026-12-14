@@ -4,10 +4,10 @@ host, the local unix socket; with no user, the OS user's login name."""
 
 import asyncio
 import os
-import pwd
 import re
 import secrets
 import socket
+import sys
 from collections.abc import AsyncIterator, Iterator
 from dataclasses import dataclass
 from pathlib import Path
@@ -18,6 +18,9 @@ import pytest
 from faults import FaultProxy, skip_ahead, with_params
 
 import fastpg
+
+if sys.platform != "win32":  # POSIX only
+    import pwd
 
 
 @dataclass(frozen=True, slots=True)
@@ -223,6 +226,7 @@ async def test_connect_timeout_zero_waits_forever(
 # --- password file --------------------------------------------------------------------------
 
 
+@pytest.mark.skipif(sys.platform == "win32", reason="Windows libpq has no ~/.pgpass")
 async def test_the_password_comes_from_pgpass_in_the_home_directory(
     server: Server,
     tmp_path: Path,
@@ -232,6 +236,7 @@ async def test_the_password_comes_from_pgpass_in_the_home_directory(
         assert await conn.select_one("SELECT current_user") == (server.user,)
 
 
+@pytest.mark.skipif(sys.platform == "win32", reason="Windows libpq checks no permissions")
 async def test_a_password_file_others_can_read_is_ignored_with_a_warning(
     server: Server,
     tmp_path: Path,
@@ -255,6 +260,7 @@ async def test_pgpassword_wins_over_the_password_file(
         assert await conn.select_one("SELECT 1") == (1,)
 
 
+@pytest.mark.skipif(sys.platform == "win32", reason="Windows libpq has no ~/.pgpass")
 async def test_wildcards_comments_and_the_first_match(server: Server, tmp_path: Path) -> None:
     password_file(
         tmp_path / ".pgpass",
@@ -279,6 +285,7 @@ async def odd_role(dsn: str) -> AsyncIterator[tuple[str, str]]:
         await conn.execute(f'DROP ROLE "{name}"')
 
 
+@pytest.mark.skipif(sys.platform == "win32", reason="Windows libpq has no ~/.pgpass")
 async def test_backslash_escapes(
     server: Server,
     tmp_path: Path,
@@ -372,6 +379,7 @@ async def local_socket(server: Server) -> AsyncIterator[tuple[int, FaultProxy]]:
         path.unlink()
 
 
+@pytest.mark.skipif(sys.platform == "win32", reason="Python has no AF_UNIX on Windows")
 async def test_with_no_host_the_local_socket_is_used(
     server: Server,
     tmp_path: Path,
@@ -393,6 +401,7 @@ async def test_with_no_host_the_local_socket_is_used(
     assert proxy.accepted == 1
 
 
+@pytest.mark.skipif(sys.platform == "win32", reason="Windows libpq defaults to localhost")
 async def test_with_no_host_and_no_local_socket_the_error_says_where_it_looked(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
@@ -407,6 +416,7 @@ async def test_with_no_host_and_no_local_socket_the_error_says_where_it_looked(
     )
 
 
+@pytest.mark.skipif(sys.platform == "win32", reason="pwd is POSIX only")
 async def test_with_no_user_the_os_login_name_is_sent(
     server: Server,
     monkeypatch: pytest.MonkeyPatch,

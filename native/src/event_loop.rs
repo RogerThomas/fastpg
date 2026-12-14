@@ -19,8 +19,14 @@ use std::future::poll_fn;
 use std::io::{self, Read, Write};
 use std::mem::ManuallyDrop;
 use std::net::Shutdown;
+#[cfg(unix)]
 use std::os::fd::{FromRawFd, RawFd};
+#[cfg(unix)]
 use std::os::unix::net::UnixStream;
+#[cfg(windows)]
+use std::os::windows::io::FromRawSocket;
+#[cfg(windows)]
+pub use std::os::windows::io::RawSocket;
 use std::pin::Pin;
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, PoisonError};
@@ -281,8 +287,13 @@ impl IoState {
     }
 }
 
+/// A socket's `fileno()` from Python: a file descriptor, or a `SOCKET` handle on Windows.
+#[cfg(unix)]
+pub type RawSocket = RawFd;
+
 enum Sock {
     Tcp(ManuallyDrop<std::net::TcpStream>),
+    #[cfg(unix)]
     Unix(ManuallyDrop<UnixStream>),
 }
 
@@ -306,7 +317,12 @@ pub struct LoopSocket {
 
 impl LoopSocket {
     /// `fd` must stay open (and non-blocking) for as long as this value is used.
-    pub fn new(fd: RawFd, unix: bool, state: Arc<IoState>) -> Self {
+    pub fn new(
+        fd: RawSocket,
+        #[cfg_attr(windows, allow(unused_variables))] unix: bool,
+        state: Arc<IoState>,
+    ) -> Self {
+        #[cfg(unix)]
         // SAFETY: the caller guarantees `fd` is a live socket for the lifetime of this
         // value; `ManuallyDrop` keeps us from closing an fd we don't own.
         let sock = unsafe {
@@ -316,6 +332,11 @@ impl LoopSocket {
                 Sock::Tcp(ManuallyDrop::new(std::net::TcpStream::from_raw_fd(fd)))
             }
         };
+        // Windows has no unix-domain sockets here: `Connection.attach` refuses them.
+        #[cfg(windows)]
+        // SAFETY: as on unix; `fd` is a `SOCKET` handle.
+        let sock =
+            unsafe { Sock::Tcp(ManuallyDrop::new(std::net::TcpStream::from_raw_socket(fd))) };
         let mut flags = state.lock();
         flags.writable = true;
         drop(flags);
@@ -341,6 +362,7 @@ impl LoopSocket {
 fn read_socket(sock: &mut Sock, state: &IoState, buf: &mut [u8]) -> io::Result<usize> {
     let result = match sock {
         Sock::Tcp(s) => s.read(buf),
+        #[cfg(unix)]
         Sock::Unix(s) => s.read(buf),
     };
     let drained = match &result {
@@ -387,6 +409,7 @@ impl Write for LoopSocket {
     fn write(&mut self, buf: &[u8]) -> io::Result<usize> {
         let result = match &mut self.sock {
             Sock::Tcp(s) => s.write(buf),
+            #[cfg(unix)]
             Sock::Unix(s) => s.write(buf),
         };
         if let Err(e) = &result
@@ -437,6 +460,7 @@ impl AsyncIo for LoopSocket {
     fn poll_shutdown(self: Pin<&mut Self>, _cx: &mut Context<'_>) -> Poll<io::Result<()>> {
         let result = match &self.get_mut().sock {
             Sock::Tcp(s) => s.shutdown(Shutdown::Write),
+            #[cfg(unix)]
             Sock::Unix(s) => s.shutdown(Shutdown::Write),
         };
         // The peer may already be gone (ENOTCONN): nothing left to shut down.
@@ -529,6 +553,7 @@ mod tests {
     }
 
     /// A socket pair: our end as a `LoopSocket` (reported readable), and the peer.
+    #[cfg(unix)]
     fn socket_pair() -> (LoopSocket, UnixStream, UnixStream) {
         use std::os::fd::AsRawFd;
         let (ours, peer) = UnixStream::pair().unwrap();
@@ -539,6 +564,7 @@ mod tests {
         (LoopSocket::new(ours.as_raw_fd(), true, state), ours, peer)
     }
 
+    #[cfg(unix)]
     fn poll_readable(socket: &mut LoopSocket) -> bool {
         let mut cx = Context::from_waker(Waker::noop());
         matches!(
@@ -548,6 +574,7 @@ mod tests {
     }
 
     #[test]
+    #[cfg(unix)]
     fn read_ahead_serves_small_reads_and_stays_readable() {
         let (mut socket, _ours, mut peer) = socket_pair();
         let sent: Vec<u8> = (0..100u8).collect();
@@ -569,6 +596,7 @@ mod tests {
     }
 
     #[test]
+    #[cfg(unix)]
     fn read_ahead_keeps_order_across_refills_and_reports_eof() {
         let (mut socket, _ours, mut peer) = socket_pair();
         // More than two read-ahead buffers' worth, read 4 KiB at a time as xitca does.
