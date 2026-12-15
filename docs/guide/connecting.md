@@ -43,7 +43,7 @@ An empty DSN, `fastpg.connect("")`, takes every setting from the environment or 
 | `keepalives_interval` | the OS default | seconds between keepalives |
 | `keepalives_count` | the OS default | keepalives missed before the connection counts as lost |
 | `tcp_user_timeout` | the OS default | milliseconds sent data may go unacknowledged (Linux only) |
-| `sslmode` | `prefer` | `disable`, `prefer`, `require`, `verify-ca` or `verify-full` (see [TLS](#tls)) |
+| `sslmode` | `prefer` | `disable`, `prefer`, `require`, `verify-ca` or `verify-full` (see [TLS](tls.md)) |
 | `sslrootcert` | your system's certificates | a CA certificate file, or `system` |
 | `sslcert`, `sslkey` | none | a client certificate and its key |
 | `sslnegotiation` | `postgres` | `direct` starts TLS at once (PostgreSQL 17 and newer) |
@@ -104,14 +104,10 @@ Only you may be able to read the file (`chmod 600 ~/.pgpass`): otherwise fastpg 
 and warns.
 On Windows the file is `%APPDATA%\postgresql\pgpass.conf`, and its permissions aren't checked.
 
-## Defaults
+## The local socket
 
-With no host, fastpg connects to the local server's Unix socket.
-It tries `/var/run/postgresql`, `/run/postgresql` and `/tmp`, in that order, and uses the
-first that holds one.
-On Windows it connects to `localhost`: fastpg doesn't support Unix sockets there.
-With no user, it uses your login name.
-With no database, the server uses the one named after the user.
+With no host, fastpg looks for the server's Unix socket in `/var/run/postgresql`,
+`/run/postgresql` and `/tmp`, in that order.
 
 ## Several hosts
 
@@ -126,12 +122,3 @@ Each host goes with the port in the same place, or with the only port given.
 fastpg moves on to the next host when one can't be reached, doesn't connect within
 `connect_timeout`, or isn't what `target_session_attrs` asks for.
 If none works, `ConnectError` lists what went wrong with each.
-
-## TLS
-
-The default, `sslmode=prefer`, encrypts the connection if the server offers TLS, but doesn't
-check who the server is.
-To check the server's certificate and host name, use `sslmode=verify-full`.
-
-A Unix socket never uses TLS.
-See [TLS](tls.md) for more.

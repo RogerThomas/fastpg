@@ -47,7 +47,8 @@ New here? Start with [Getting started](guide/getting-started.md).
   for one-to-many rows. See [Arrays and grouping](guide/lists.md).
 * **Fast bulk writes.** `copy_in`, `insert_many`, `execute_many`. See
   [Bulk writes](guide/writes.md).
-* **Transactions, TLS and clear errors.** See [Transactions](guide/transactions.md),
+* **Transactions, notifications, TLS and clear errors.** See
+  [Transactions](guide/transactions.md), [Notifications](guide/notifications.md),
   [TLS](guide/tls.md) and [Errors](guide/errors.md).
 * **pydantic too.** If your app uses pydantic, see [pydantic models](guide/pydantic.md).
 

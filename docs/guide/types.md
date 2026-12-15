@@ -1,7 +1,6 @@
 # Types
 
-This page shows which Python type you get for each PostgreSQL type, and which Python types
-you can pass as query parameters. Bulk writes take the same Python types.
+Bulk writes take the same Python types as query parameters.
 
 `NULL` is `None`, both ways.
 A Python `enum.Enum` is sent as its `.value`.
@@ -44,8 +43,8 @@ field (with the raw JSON text) or a typed field such as `list[int]` or a nested 
 
 Good to know:
 
-* `timestamp` gives and takes `datetime`s without a time zone; `timestamptz` gives them in UTC
-  and takes only ones with a time zone. The wrong kind raises `ParameterError`.
+* A `datetime` with a time zone for a `timestamp`, or without one for a `timestamptz`,
+  raises `ParameterError`.
 * `numeric` gives a `Decimal` with every digit kept: `1.10` comes back as `Decimal('1.10')`.
   `NaN` and `Infinity` come back as `Decimal` too.
 * In a `json` or `jsonb` value, `bytes` are stored as base64 text and read back as a `str`.

@@ -2,20 +2,19 @@
 
 fastpg is alpha software. This is what it can't do yet.
 
-* **Windows needs a selector event loop.** Run your code with
-  `asyncio.run(main(), loop_factory=asyncio.SelectorEventLoop)`.
-  On the default loop, `connect()` raises `InterfaceError`.
-* **About 250 connections per event loop on Windows.** The selector loop there watches at most
-  512 sockets, and each connection uses two.
-* **No Unix-domain sockets on Windows.** Connect over TCP.
-* **No uvloop on Windows.** uvloop has no Windows build.
+* **Windows:**
+    * It needs a selector event loop:
+      `asyncio.run(main(), loop_factory=asyncio.SelectorEventLoop)`.
+      On the default loop, `connect()` raises `InterfaceError`.
+    * About 250 connections per event loop: the selector loop watches at most 512 sockets,
+      and each connection uses two.
+    * No Unix-domain sockets, and no uvloop.
 * **Some types can't be read yet:** `interval`, `timetz`, ranges, composite types,
   multi-dimensional arrays, and `infinity` dates and timestamps.
   See [Types](guide/types.md) for the types fastpg supports, and the workaround.
 * **pgbouncer in transaction mode needs pgbouncer 1.21 or later**, with
-  `max_prepared_statements` above 0 (the default is 200 from pgbouncer 1.24).
-  fastpg always uses named prepared statements, so older pgbouncer, or
-  `max_prepared_statements = 0`, doesn't work.
+  `max_prepared_statements` above 0 (the default from 1.24): fastpg always uses named
+  prepared statements.
 * **No `COPY ... TO`.**
 * **One event loop per connection.** Use a connection or pool only from the event loop
   that opened it. A pool isn't thread-safe.
