@@ -3,16 +3,19 @@
 import asyncio
 import datetime as dt
 import gc
+import sys
 import time
 import warnings
 from typing import LiteralString, cast
 from urllib.parse import urlsplit, urlunsplit
 
 import pytest
-import uvloop
 
 import fastpg
 from fastpg import errors
+
+if sys.platform != "win32":  # uvloop has no Windows build
+    import uvloop
 
 
 async def test_select_one_shapes(conn: fastpg.Connection) -> None:
@@ -378,5 +381,6 @@ async def _select_uv(dsn: str) -> tuple[object, ...]:
         return await conn.select_one("SELECT 'uv'")
 
 
+@pytest.mark.skipif(sys.platform == "win32", reason="uvloop has no Windows build")
 def test_works_under_uvloop(dsn: str) -> None:
     assert uvloop.run(_select_uv(dsn)) == ("uv",)

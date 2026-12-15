@@ -3,6 +3,7 @@ port goes with every host), they are tried in order, and ``target_session_attrs`
 the sessions that don't match."""
 
 import asyncio
+import sys
 from collections.abc import AsyncIterator
 from urllib.parse import urlsplit, urlunsplit
 
@@ -42,6 +43,13 @@ async def test_each_host_goes_with_its_own_port(
         pass
     assert fault_proxy.accepted == 0
     assert other_proxy.accepted == 1
+
+
+@pytest.mark.skipif(sys.platform != "win32", reason="tests the Windows refusal")
+def test_a_unix_socket_host_is_refused_on_windows() -> None:
+    connecting = fastpg.connect("host=/nonexistent-fastpg")
+    with pytest.raises(fastpg.ConnectError, match="unix-domain sockets are not supported"):
+        asyncio.run(connecting, loop_factory=asyncio.SelectorEventLoop)
 
 
 async def test_one_port_goes_with_every_host(dsn: str, fault_proxy: FaultProxy) -> None:

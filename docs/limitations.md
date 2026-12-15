@@ -2,7 +2,13 @@
 
 fastpg is alpha software. This is what it can't do yet.
 
-* **No Windows.** fastpg runs on Linux and macOS.
+* **Windows needs a selector event loop.** Run your code with
+  `asyncio.run(main(), loop_factory=asyncio.SelectorEventLoop)`.
+  On the default loop, `connect()` raises `InterfaceError`.
+* **About 250 connections per event loop on Windows.** The selector loop there watches at most
+  512 sockets, and each connection uses two.
+* **No Unix-domain sockets on Windows.** Connect over TCP.
+* **No uvloop on Windows.** uvloop has no Windows build.
 * **Some types can't be read yet:** `interval`, `timetz`, ranges, composite types,
   multi-dimensional arrays, and `infinity` dates and timestamps.
   See [Types](guide/types.md) for the types fastpg supports, and the workaround.

@@ -28,12 +28,12 @@ An empty DSN, `fastpg.connect("")`, takes every setting from the environment or 
 
 | key | default | what it does |
 |---|---|---|
-| `host` | the local server's Unix socket | the server's name or IP address, or a directory that holds its Unix socket (a path starting with `/`) |
+| `host` | the local server's Unix socket (`localhost` on Windows) | the server's name or IP address, or a directory that holds its Unix socket (a path starting with `/`) |
 | `port` | `5432` | the server's port |
 | `user` | your login name | the user to log in as |
 | `password` | none | the user's password |
 | `dbname` | the user name | the database to use |
-| `passfile` | `~/.pgpass` | the [password file](#the-password-file) |
+| `passfile` | `~/.pgpass` (`%APPDATA%\postgresql\pgpass.conf` on Windows) | the [password file](#the-password-file) |
 | `application_name` | none | a name for the connection, shown in `pg_stat_activity` |
 | `options` | none | server settings for the session, e.g. `-c statement_timeout=5s` |
 | `connect_timeout` | `30` | seconds to wait for each server to connect and log in (`0`: wait forever) |
@@ -102,12 +102,14 @@ The first line that matches is used.
 For a Unix socket, write `localhost` as the host.
 Only you may be able to read the file (`chmod 600 ~/.pgpass`): otherwise fastpg ignores it
 and warns.
+On Windows the file is `%APPDATA%\postgresql\pgpass.conf`, and its permissions aren't checked.
 
 ## Defaults
 
 With no host, fastpg connects to the local server's Unix socket.
 It tries `/var/run/postgresql`, `/run/postgresql` and `/tmp`, in that order, and uses the
 first that holds one.
+On Windows it connects to `localhost`: fastpg doesn't support Unix sockets there.
 With no user, it uses your login name.
 With no database, the server uses the one named after the user.
 

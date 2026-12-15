@@ -1,0 +1,2 @@
+# bash runs these on the Windows runners, where Git would otherwise check them out with CRLF.
+*.sh text eol=lf

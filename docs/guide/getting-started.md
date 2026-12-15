@@ -6,7 +6,9 @@
 uv add fastpg          # or: pip install fastpg
 ```
 
-fastpg needs Python 3.13 or newer, on Linux or macOS, and PostgreSQL 15 to 18.
+fastpg needs Python 3.13 or newer, on Linux, macOS or Windows, and PostgreSQL 15 to 18.
+On Windows, run your code on a selector event loop:
+`asyncio.run(main(), loop_factory=asyncio.SelectorEventLoop)`.
 msgspec is installed with it.
 For pydantic models, run `uv add 'fastpg[pydantic]'` instead.
 

@@ -94,7 +94,8 @@ _OTHER_LOOP = (
 
 # In a fork()ed child, connections inherited from the parent share its sockets: they refuse
 # to run anything, and closing or dropping one leaves the parent's session alone.
-os.register_at_fork(after_in_child=after_fork_in_child)
+if sys.platform != "win32":  # Windows has no fork()
+    os.register_at_fork(after_in_child=after_fork_in_child)
 
 
 def context_manager[**P, T](
@@ -1037,6 +1038,11 @@ type _Address = tuple[Any, ...] | str
 """A resolved socket address: `(host, port, ...)` or a unix path."""
 
 
+def _is_unix(family: socket.AddressFamily) -> bool:
+    """Whether ``family`` is ``AF_UNIX``, which Python's socket module lacks on Windows."""
+    return sys.platform != "win32" and family == socket.AF_UNIX
+
+
 def _set_done(future: asyncio.Future[None]) -> None:
     if not future.done():
         future.set_result(None)
@@ -1124,13 +1130,13 @@ async def _connect_candidate(
     sock = socket.socket(family, socket.SOCK_STREAM)
     sock.settimeout(0.0)  # non-blocking (as `setblocking(False)`, without a bare boolean)
     try:
-        if family != socket.AF_UNIX:  # keepalives don't apply to unix sockets (as in libpq)
+        if not _is_unix(family):  # keepalives don't apply to unix sockets (as in libpq)
             _set_tcp_options(sock, options)
         await _sock_connect(loop, sock, address)
     except BaseException:
         sock.close()
         raise
-    if family != socket.AF_UNIX:
+    if not _is_unix(family):
         sock.setsockopt(socket.IPPROTO_TCP, socket.TCP_NODELAY, 1)
     return sock
 
@@ -1180,6 +1186,9 @@ async def _candidates(
 ) -> list[tuple[socket.AddressFamily, _Address]]:
     """The addresses of one DSN host and its port, in connection order."""
     if kind == "unix":
+        if sys.platform == "win32":  # an OSError: connect() moves on to the next host
+            msg = f"connect to {host!r} failed: unix-domain sockets are not supported on Windows"
+            raise OSError(msg)
         path = Path(host)
         if path.is_dir():  # libpq semantics: a directory means <dir>/.s.PGSQL.<port>
             path /= f".s.PGSQL.{port}"
@@ -1290,7 +1299,7 @@ class _Canceller:
         self._loop.add_reader(fd, cancel.on_readable)
         cancel.send(
             fd,
-            unix=self._family == socket.AF_UNIX,
+            unix=_is_unix(self._family),
             add_writer=partial(self._loop.add_writer, fd, cancel.on_writable),
             remove_writer=partial(self._loop.remove_writer, fd),
             detach=partial(_detach_socket, self._loop, sock),
@@ -1331,6 +1340,16 @@ class _Canceller:
         """The connection is closed: drop the cancels still being sent."""
         for task in list(self._tasks):
             task.cancel()
+
+
+def _check_event_loop(loop: asyncio.AbstractEventLoop) -> None:
+    """Reject Windows' default proactor loop: it has no ``add_reader`` / ``add_writer``."""
+    if sys.platform == "win32" and isinstance(loop, asyncio.ProactorEventLoop):
+        msg = (
+            "fastpg needs a selector event loop on Windows, not the default proactor loop:"
+            " e.g. asyncio.run(main(), loop_factory=asyncio.SelectorEventLoop)"
+        )
+        raise InterfaceError(msg)
 
 
 def check_statement_cache_size(statement_cache_size: int) -> None:
@@ -1377,10 +1396,13 @@ async def connect(dsn: str, *, statement_cache_size: int = 256) -> Connection:
 
     The connection is bound to the running event loop, whose thread runs its protocol and
     waits on the database socket directly: no extra threads, and a query costs no thread
-    hand-offs.
+    hand-offs. On Windows that loop must be a selector loop, e.g.
+    ``asyncio.run(main(), loop_factory=asyncio.SelectorEventLoop)``; on the default proactor
+    loop, ``InterfaceError`` says so.
     """
     check_statement_cache_size(statement_cache_size)
     loop = asyncio.get_running_loop()
+    _check_event_loop(loop)
     options = dsn_socket_options(dsn)
     failures: list[str] = []
     for kind, host, port in dsn_targets(dsn):
@@ -1441,7 +1463,7 @@ async def _connect_to(
         warning = native.attach(
             dsn,
             sfd,
-            unix=sock.family == socket.AF_UNIX,
+            unix=_is_unix(sock.family),
             host=host,
             port=port,
             add_writer=partial(loop.add_writer, sfd, native.on_writable),
