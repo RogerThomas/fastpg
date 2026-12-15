@@ -1,0 +1,8 @@
+vm.dirty_ratio = 20
+vm.dirty_background_ratio = 10
+RESULT asyncpg-x2b c=5 2,142,000 rows/s 214.2 copies/s p50 12.4 ms p99 115.3 ms client 1,859 us/copy | machine user 29% sys 4% idle 45% iowait 21% steal 0% disk 111 MB/s table 177.9 B/row
+RESULT asyncpg-x2a c=5 2,121,140 rows/s 212.1 copies/s p50 23.5 ms p99 71.9 ms client 1,851 us/copy | machine user 24% sys 4% idle 54% iowait 18% steal 0% disk 126 MB/s table 167.0 B/row
+RESULT fastpg c=10 3,699,185 rows/s 369.9 copies/s p50 24.8 ms p99 139.2 ms client 561 us/copy | machine user 22% sys 3% idle 57% iowait 19% steal 0% disk 133 MB/s table 93.1 B/row
+RESULT asyncpg-x2b c=5 2,071,407 rows/s 207.1 copies/s p50 16.0 ms p99 105.2 ms client 1,872 us/copy | machine user 29% sys 4% idle 50% iowait 17% steal 0% disk 121 MB/s table 186.1 B/row
+RESULT asyncpg-x2a c=5 1,993,411 rows/s 199.3 copies/s p50 20.6 ms p99 108.8 ms client 1,871 us/copy | machine user 28% sys 4% idle 51% iowait 17% steal 0% disk 123 MB/s table 185.6 B/row
+RESULT fastpg c=10 3,758,532 rows/s 375.9 copies/s p50 23.6 ms p99 114.1 ms client 568 us/copy | machine user 22% sys 3% idle 56% iowait 18% steal 0% disk 131 MB/s table 93.1 B/row
