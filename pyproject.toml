@@ -94,7 +94,7 @@ dev = [
     "pytest-xdist>=3.8.0",
     "rich>=15.0.0",
     "ruff>=0.17.0",
-    "testcontainers>=4.15.0",
+    "testcontainers>=4.15.0; sys_platform != 'win32'", # needs pywin32 there, which has no free-threaded build
     "tzdata>=2026.5; sys_platform == 'win32'", # the tests' zoneinfo: Windows has no tz database
     "uvloop>=0.23.0; sys_platform != 'win32'", # no Windows build
     "yeetr>=2026.9.18",

@@ -22,7 +22,6 @@ from typing import Any
 from urllib.parse import urlsplit, urlunsplit
 
 import pytest
-from testcontainers.core.container import DockerContainer
 
 import fastpg
 
@@ -424,6 +423,9 @@ def disposable_server(password: str, name: str) -> Generator[DisposableServer]:
 
     Its readiness is left to the caller (`DisposableServer.ready`).
     """
+    # Imported here: testcontainers isn't installed on Windows.
+    from testcontainers.core.container import DockerContainer
+
     with socket.socket() as probe:
         probe.bind(("127.0.0.1", 0))
         port = probe.getsockname()[1]
