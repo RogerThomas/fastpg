@@ -14,17 +14,7 @@ For pydantic models, run `uv add 'fastpg[pydantic]'` instead.
 
 ## The example database
 
-The examples in these docs use a small example database.
-To run it, clone the [repository](https://github.com/RogerThomas/fastpg) and, with Docker and
-[Task](https://taskfile.dev) installed, run:
-
-```sh
-task db-up      # PostgreSQL on 127.0.0.1:55432
-task db-down    # stop it and delete the data
-```
-
-The user, password and database name are all `fastpg`.
-It has a `people` table with 100,000 rows.
+The examples in these docs query a `people` table with 100,000 rows.
 Its columns include `id`, `name` (`'person-<id>'`), `age` and `email` (NULL on every 7th row).
 
 ## Your first query
