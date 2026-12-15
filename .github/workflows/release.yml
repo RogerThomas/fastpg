@@ -450,8 +450,6 @@ jobs:
       PYTEST_ADDOPTS: >-
         --ignore tests/test_pgbouncer.py
         --ignore tests/test_network_server.py --ignore tests/test_network_stall.py
-      HOMEBREW_NO_AUTO_UPDATE: 1
-      HOMEBREW_NO_INSTALL_CLEANUP: 1
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -478,10 +476,18 @@ jobs:
         with:
           python-version: "3.15t"
       # One for each Python, on ports 55432 to 55436, and one for the PGO training on 55437.
+      # Postgres.app's universal binaries: Homebrew has none for Intel macOS, and builds from source.
       - name: Start PostgreSQL 18
         run: |
-          brew install postgresql@18
-          PATH="$(brew --prefix postgresql@18)/bin:$PATH"
+          curl --fail --silent --show-error --location --output "$RUNNER_TEMP/postgres.dmg" \
+            https://github.com/PostgresApp/PostgresApp/releases/download/v2.9.7/Postgres-2.9.7-18.dmg
+          echo "e00a4a45e322bb966253bab691c83fac06ec8eacf6833da27c98d4179f5052f6  $RUNNER_TEMP/postgres.dmg" \
+            | shasum --algorithm=256 --check
+          hdiutil attach -nobrowse -readonly -mountpoint "$RUNNER_TEMP/postgres-dmg" "$RUNNER_TEMP/postgres.dmg"
+          # Its binaries load their libraries from /Applications/Postgres.app.
+          cp -R "$RUNNER_TEMP/postgres-dmg/Postgres.app" /Applications/
+          PATH="/Applications/Postgres.app/Contents/Versions/18/bin:$PATH"
+          postgres --version
           for n in 0 1 2 3 4 5; do
             sh .github/scripts/native-postgres.sh "$RUNNER_TEMP/postgres-$n" $((55432 + n))
           done
