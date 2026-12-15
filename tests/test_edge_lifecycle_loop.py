@@ -7,7 +7,6 @@ loop isn't running while they do.
 import asyncio
 import gc
 import os
-import resource
 import sys
 import threading
 import warnings
@@ -17,8 +16,12 @@ from pathlib import Path
 from typing import Any, cast
 
 import pytest
+from faults import run_on_selector_loop
 
 import fastpg
+
+if sys.platform != "win32":  # POSIX only
+    import resource
 
 
 def _open_fds() -> int:
@@ -163,7 +166,7 @@ _WRITES = [_execute, _execute_script, _in_transaction, _execute_many, _copy_in]
 
 def _run_and_collect[T](coro: Coroutine[Any, Any, T]) -> T:
     """``asyncio.run(coro)``, then a collection (of what the closed loop left behind)."""
-    result = asyncio.run(coro)
+    result = run_on_selector_loop(coro)
     gc.collect()
     return result
 
@@ -273,30 +276,33 @@ class _TerminateInChild:
 # --- the loop goes away ---------------------------------------------------------------------
 
 
+@pytest.mark.skipif(sys.platform == "win32", reason="counts open fds in /dev/fd")
 def test_connections_left_open_when_the_loop_closes_release_everything(dsn: str) -> None:
     # asyncio.run() ends without closing them: once collected (with a ResourceWarning), the
     # sockets and the native objects' descriptors are released and the sessions end.
     name = "edge_loop_closed"
     fds = _open_fds()
     holder: list[object] = []
-    asyncio.run(_open_and_leave_open(_tagged(dsn, name), holder))
+    run_on_selector_loop(_open_and_leave_open(_tagged(dsn, name), holder))
     with pytest.warns(ResourceWarning, match="unclosed fastpg connection"):
         _drop_all(holder)
     assert _open_fds() == fds
-    assert asyncio.run(_backends(dsn, name)) == 0
+    assert run_on_selector_loop(_backends(dsn, name)) == 0
 
 
+@pytest.mark.skipif(sys.platform == "win32", reason="counts open fds in /dev/fd")
 def test_a_query_in_flight_when_the_loop_closes(dsn: str) -> None:
     name = "edge_loop_closed_busy"
     fds = _open_fds()
     holder: list[object] = []
-    asyncio.run(_leave_a_query_in_flight(_tagged(dsn, name), holder))
+    run_on_selector_loop(_leave_a_query_in_flight(_tagged(dsn, name), holder))
     with pytest.warns(ResourceWarning, match="unclosed fastpg connection"):
         _drop_all(holder)
     assert _open_fds() == fds
-    asyncio.run(_wait_for_no_backends(dsn, name))  # once its pg_sleep is over
+    run_on_selector_loop(_wait_for_no_backends(dsn, name))  # once its pg_sleep is over
 
 
+@pytest.mark.skipif(sys.platform == "win32", reason="counts open fds in /dev/fd")
 @pytest.mark.xfail(
     strict=True,
     reason="open: a task pending when the loop closes, awaiting a native future, forms a "
@@ -309,7 +315,7 @@ def test_shared_queries_in_flight_when_the_loop_closes(dsn: str) -> None:
     name = "edge_loop_closed_shared"
     fds = _open_fds()
     holder: list[object] = []
-    asyncio.run(_leave_shared_queries_in_flight(_tagged(dsn, name), holder))
+    run_on_selector_loop(_leave_shared_queries_in_flight(_tagged(dsn, name), holder))
     with warnings.catch_warnings():
         warnings.simplefilter("ignore", ResourceWarning)
         _drop_all(holder)
@@ -319,7 +325,7 @@ def test_shared_queries_in_flight_when_the_loop_closes(dsn: str) -> None:
 def test_a_loop_run_on_another_thread_keeps_serving_its_connection(dsn: str) -> None:
     # One loop, but run_until_complete() called from a thread other than the one it ran on
     # when the connection was opened.
-    loop = asyncio.new_event_loop()
+    loop = asyncio.SelectorEventLoop()
     try:
         holder: list[fastpg.Connection] = []
         loop.run_until_complete(_connect_into(dsn, holder))
@@ -338,13 +344,13 @@ def test_a_write_from_another_loop_is_refused_before_it_is_sent(
 ) -> None:
     # E.g. a connection from a session-scoped fixture used in a test's own loop: refused
     # before anything is sent, so nothing is written behind the caller's back.
-    loop = asyncio.new_event_loop()
+    loop = asyncio.SelectorEventLoop()
     try:
         holder: list[object] = []
         loop.run_until_complete(_with_table(dsn, holder))
         conn = cast(fastpg.Connection, holder[0])
         with pytest.raises(fastpg.InterfaceError, match="belongs to a different event loop"):
-            asyncio.run(write(conn))
+            run_on_selector_loop(write(conn))
         assert loop.run_until_complete(_count(conn)) == 0
         loop.run_until_complete(write(conn))  # and on its own loop, it works
         assert loop.run_until_complete(_count(conn)) > 0
@@ -355,13 +361,13 @@ def test_a_write_from_another_loop_is_refused_before_it_is_sent(
 
 
 def test_closing_a_connection_from_another_loop_is_refused(dsn: str) -> None:
-    loop = asyncio.new_event_loop()
+    loop = asyncio.SelectorEventLoop()
     try:
         holder: list[fastpg.Connection] = []
         loop.run_until_complete(_connect_into(dsn, holder))
         conn = holder[0]
         with pytest.raises(fastpg.InterfaceError, match="belongs to a different event loop"):
-            asyncio.run(conn.close())
+            run_on_selector_loop(conn.close())
         assert not conn.closed
         assert loop.run_until_complete(_select(conn, 2)) == (2,)
         loop.run_until_complete(conn.close())
@@ -369,14 +375,15 @@ def test_closing_a_connection_from_another_loop_is_refused(dsn: str) -> None:
         loop.close()
 
 
+@pytest.mark.skipif(sys.platform == "win32", reason="counts open fds in /dev/fd")
 def test_closing_a_connection_whose_loop_has_closed_abandons_it(dsn: str) -> None:
     # Nothing on its closed loop could finish a graceful close: the session ends at once,
     # and the connection, released, isn't reported as unclosed when dropped.
     name = "edge_other_loop_closed"
     fds = _open_fds()
     holder: list[fastpg.Connection] = []
-    asyncio.run(_connect_into(_tagged(dsn, name), holder))
-    asyncio.run(holder[0].close())
+    run_on_selector_loop(_connect_into(_tagged(dsn, name), holder))
+    run_on_selector_loop(holder[0].close())
     assert holder[0].closed
     with warnings.catch_warnings(record=True) as caught:
         warnings.simplefilter("always")
@@ -384,7 +391,7 @@ def test_closing_a_connection_whose_loop_has_closed_abandons_it(dsn: str) -> Non
         gc.collect()
     assert not [w for w in caught if issubclass(w.category, ResourceWarning)]
     assert _open_fds() == fds
-    asyncio.run(_wait_for_no_backends(dsn, name))
+    run_on_selector_loop(_wait_for_no_backends(dsn, name))
 
 
 async def test_a_connection_used_from_a_loop_on_another_thread_is_refused(
@@ -392,7 +399,7 @@ async def test_a_connection_used_from_a_loop_on_another_thread_is_refused(
 ) -> None:
     await conn.execute_script("CREATE TEMP TABLE edge_other_thread (v int)")
     insert = conn.execute("INSERT INTO edge_other_thread VALUES ($1)", 1)
-    outcome = await asyncio.to_thread(_run_in_thread, partial(asyncio.run, insert))
+    outcome = await asyncio.to_thread(_run_in_thread, partial(run_on_selector_loop, insert))
     assert isinstance(outcome, fastpg.InterfaceError)
     assert "belongs to a different event loop" in str(outcome)
     assert await conn.select_one("SELECT count(*)::int FROM edge_other_thread") == (0,)
@@ -408,14 +415,14 @@ def test_a_pool_used_from_another_loop_is_refused_before_anything_is_sent(
     dsn: str,
     use: Callable[[fastpg.Pool], Coroutine[Any, Any, None]],
 ) -> None:
-    loop = asyncio.new_event_loop()
+    loop = asyncio.SelectorEventLoop()
     try:
         holder: list[object] = []
         loop.run_until_complete(_with_table(dsn, holder))
         pool = cast(fastpg.Pool, holder[1])
         stats = pool.stats()
         with pytest.raises(fastpg.InterfaceError, match="pool belongs to a different event loop"):
-            asyncio.run(use(pool))
+            run_on_selector_loop(use(pool))
         # Nothing sent, and the pool as it was: open, its connection idle, nothing queued.
         assert pool.stats() == stats
         assert not pool.closed
@@ -428,13 +435,14 @@ def test_a_pool_used_from_another_loop_is_refused_before_anything_is_sent(
         loop.close()
 
 
+@pytest.mark.skipif(sys.platform == "win32", reason="counts open fds in /dev/fd")
 def test_closing_a_pool_whose_loop_has_closed_abandons_its_connections(dsn: str) -> None:
     name = "edge_other_loop_closed_pool"
     fds = _open_fds()
     holder: list[object] = []
-    asyncio.run(_open_pool_into(_tagged(dsn, name), holder))
+    run_on_selector_loop(_open_pool_into(_tagged(dsn, name), holder))
     pool = cast(fastpg.Pool, holder[0])
-    asyncio.run(pool.close())
+    run_on_selector_loop(pool.close())
     assert pool.closed
     assert pool.stats().size == 0
     with warnings.catch_warnings(record=True) as caught:
@@ -442,12 +450,20 @@ def test_closing_a_pool_whose_loop_has_closed_abandons_its_connections(dsn: str)
         _drop_all(holder)
     assert not [w for w in caught if issubclass(w.category, ResourceWarning)]
     assert _open_fds() == fds
-    asyncio.run(_wait_for_no_backends(dsn, name))
+    run_on_selector_loop(_wait_for_no_backends(dsn, name))
+
+
+@pytest.mark.skipif(sys.platform != "win32", reason="the proactor loop is Windows only")
+def test_a_proactor_loop_is_refused() -> None:
+    assert sys.platform == "win32"  # for type checkers: ProactorEventLoop is Windows only
+    with pytest.raises(fastpg.InterfaceError, match="needs a selector event loop on Windows"):
+        asyncio.run(fastpg.connect(""), loop_factory=asyncio.ProactorEventLoop)
 
 
 # --- garbage collection ---------------------------------------------------------------------
 
 
+@pytest.mark.skipif(sys.platform == "win32", reason="counts open fds in /dev/fd")
 async def test_unclosed_connection_collected_on_another_thread_is_closed(
     dsn: str,
     conn: fastpg.Connection,
@@ -465,6 +481,7 @@ async def test_unclosed_connection_collected_on_another_thread_is_closed(
     await _wait_for_fds(fds)
 
 
+@pytest.mark.skipif(sys.platform == "win32", reason="counts open fds in /dev/fd")
 @pytest.mark.timeout(120)
 async def test_connections_opened_and_dropped_in_a_loop_leak_nothing(
     dsn: str,
@@ -485,6 +502,7 @@ async def test_connections_opened_and_dropped_in_a_loop_leak_nothing(
     assert grown < (64 << 20 if sys.platform == "darwin" else 64 << 10)  # bytes / KiB
 
 
+@pytest.mark.skipif(sys.platform == "win32", reason="counts open fds in /dev/fd")
 def test_dropping_an_unclosed_pool_keeps_it_running_until_its_loop_ends(dsn: str) -> None:
     # Its upkeep task (owned by the loop) keeps it alive, like an unclosed asyncio.Server:
     # dropping the last reference closes nothing. Once the loop ends, its connections are
@@ -495,7 +513,7 @@ def test_dropping_an_unclosed_pool_keeps_it_running_until_its_loop_ends(dsn: str
         alive = _run_and_collect(_drop_pool(dsn, name))
     assert alive == 2
     assert _open_fds() == fds
-    assert asyncio.run(_backends(dsn, name)) == 0
+    assert run_on_selector_loop(_backends(dsn, name)) == 0
 
 
 # --- fork() ---------------------------------------------------------------------------------

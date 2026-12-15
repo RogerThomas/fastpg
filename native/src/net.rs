@@ -566,6 +566,11 @@ fn fill_from(
             cfg.host(host);
         }
     }
+    // libpq's default host on Windows, which has no default socket directory.
+    #[cfg(windows)]
+    if cfg.get_hosts().is_empty() {
+        cfg.host("localhost");
+    }
     if !port_set && let Some(value) = env("PGPORT") {
         // As xitca reads the `port` key: a list, an empty entry meaning 5432.
         let ports = value
@@ -639,6 +644,7 @@ pub fn config_for(
             None
         }
         Passfile::Nothing => None,
+        #[cfg(unix)]
         Passfile::Ignored(warning) => Some(warning),
     };
     Ok((cfg, options, warning))
@@ -1182,6 +1188,8 @@ mod tests {
         let cfg = config_env("", &[]).unwrap_or_else(|_| panic!("no environment"));
         let mut expected = Config::new();
         expected.user("osuser");
+        #[cfg(windows)]
+        expected.host("localhost");
         assert_eq!(cfg, expected, "no environment: only the OS user is set");
     }
 
@@ -1207,6 +1215,7 @@ mod tests {
     }
 
     #[test]
+    #[cfg(unix)]
     fn with_no_host_the_local_socket_is_used() {
         let base = std::env::temp_dir().join(format!("fastpg-nohost-{}", std::process::id()));
         let (empty, full) = (base.join("empty"), base.join("full"));

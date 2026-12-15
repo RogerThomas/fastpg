@@ -19,15 +19,25 @@ from collections.abc import AsyncIterator, Generator, Iterator
 from contextlib import contextmanager
 from dataclasses import dataclass, field
 from pathlib import Path
-from typing import Any, cast
+from typing import TYPE_CHECKING, Any, cast
 from urllib.parse import urlsplit, urlunsplit
 
 import pytest
-from faults import PG_IMAGE, DisposableServer, FaultProxy, disposable_server, with_params
-from testcontainers.core.container import DockerContainer
-from testcontainers.core.network import Network
+from faults import (
+    PG_IMAGE,
+    DisposableServer,
+    FaultProxy,
+    disposable_server,
+    run_on_selector_loop,
+    with_params,
+)
 
 import fastpg
+
+if TYPE_CHECKING:
+    # Imported where containers start: testcontainers isn't installed on Windows.
+    from testcontainers.core.container import DockerContainer
+    from testcontainers.core.network import Network
 
 # t-string literals are a syntax error before Python 3.14, so there the t-string tests aren't
 # collected at all (fastpg runs on 3.13, but without t-string queries).
@@ -38,6 +48,14 @@ def pytest_report_header() -> str | None:
     if collect_ignore:
         return "skipping test_templates.py: t-string queries need Python 3.14 or later"
     return None
+
+
+if sys.platform == "win32":
+
+    def pytest_asyncio_loop_factories() -> dict[str, type[asyncio.AbstractEventLoop]]:
+        """pytest-asyncio's loops on Windows: selector loops, as fastpg refuses the proactor loop
+        (Windows' default). Elsewhere the hook is undefined: pytest-asyncio's own default."""
+        return {"selector": asyncio.SelectorEventLoop}
 
 
 @dataclass(slots=True)
@@ -56,8 +74,10 @@ class LoopErrors:
         return [f"{c['message']}: {c.get('exception')!r}" for c in self.contexts]
 
 
-def _postgres_container(password: str) -> DockerContainer:
+def _postgres_container(password: str) -> "DockerContainer":
     """The compose services' image and user, data on tmpfs, on a host port Docker picks."""
+    from testcontainers.core.container import DockerContainer
+
     return (
         DockerContainer(PG_IMAGE)
         .with_env("POSTGRES_USER", "fastpg")
@@ -68,7 +88,7 @@ def _postgres_container(password: str) -> DockerContainer:
     )
 
 
-def _plain_container(docker_dir: Path, password: str) -> DockerContainer:
+def _plain_container(docker_dir: Path, password: str) -> "DockerContainer":
     """The compose `postgres` service, with its server flags (some tests depend on them, e.g.
     on work_mem); keep the two in step."""
     flags = [
@@ -96,7 +116,7 @@ def _plain_container(docker_dir: Path, password: str) -> DockerContainer:
     )
 
 
-def _tls_container(docker_dir: Path, certs: Path, password: str) -> DockerContainer:
+def _tls_container(docker_dir: Path, certs: Path, password: str) -> "DockerContainer":
     """The compose `postgres-tls` service, generating its certificates into `certs`."""
     return (
         _postgres_container(password)
@@ -126,14 +146,14 @@ async def _wait_until_ready(dsn: str) -> None:
 
 
 @contextmanager
-def _running(container: DockerContainer, password: str) -> Generator[str]:
+def _running(container: "DockerContainer", password: str) -> Generator[str]:
     """Start `container` (whose `fastpg` role has `password`); yield its DSN once it answers a
     query; remove it."""
     with container:
         host, port = container.get_container_host_ip(), container.get_exposed_port(5432)
         dsn = f"postgresql://fastpg:{password}@{host}:{port}/fastpg"
         try:
-            asyncio.run(_wait_until_ready(dsn))
+            run_on_selector_loop(_wait_until_ready(dsn))
         except TimeoutError as error:
             error.add_note(b"".join(container.get_logs()).decode())
             raise
@@ -170,7 +190,7 @@ async def _server_version_num(dsn: str) -> int:
 @pytest.fixture(scope="session")
 def server_version_num(dsn: str) -> int:
     """The test server's version as a number: 150019 for 15.19."""
-    return asyncio.run(_server_version_num(dsn))
+    return run_on_selector_loop(_server_version_num(dsn))
 
 
 @pytest.fixture(autouse=True)
@@ -208,8 +228,10 @@ def tls_server(
 
 
 @pytest.fixture(scope="session")
-def pgbouncer_network(container_password: str) -> Iterator[Network]:
+def pgbouncer_network(container_password: str) -> "Iterator[Network]":
     """A Docker network with a server of the pgbouncer tests' own on it, as `postgres`."""
+    from testcontainers.core.network import Network
+
     with Network() as network:
         container = (
             _postgres_container(container_password)
@@ -223,12 +245,14 @@ def pgbouncer_network(container_password: str) -> Iterator[Network]:
 @pytest.fixture(scope="session", params=["1.21.0-p2", "v1.26.1-p0"])
 def pgbouncer_dsn(
     request: pytest.FixtureRequest,
-    pgbouncer_network: Network,
+    pgbouncer_network: "Network",
     container_password: str,
 ) -> Iterator[str]:
     """pgbouncer (1.21, the first that keeps prepared statements, and a current one) in
     transaction mode, in front of `pgbouncer_network`'s server: every client shares its 2
     server connections."""
+    from testcontainers.core.container import DockerContainer
+
     container = (
         DockerContainer(f"edoburu/pgbouncer:{request.param}")
         .with_network(pgbouncer_network)
@@ -316,7 +340,7 @@ def edge_server(container_password: str) -> Iterator[DisposableServer]:
     shared one (``FASTPG_DSN`` or the `dsn` container)."""
     name = f"fastpg-edge-net-{secrets.token_hex(4)}"
     with disposable_server(container_password, name) as server:
-        asyncio.run(server.ready(60))
+        run_on_selector_loop(server.ready(60))
         yield server
 
 

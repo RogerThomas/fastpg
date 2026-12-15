@@ -597,7 +597,7 @@ impl Connection {
 
     /// Descriptor that becomes readable when a task was woken from another thread; the loop
     /// then calls `drain()`.
-    fn fileno(&self) -> i32 {
+    fn fileno(&self) -> event_loop::RawSocket {
         self.shared.mailbox.fileno()
     }
 
@@ -627,7 +627,7 @@ impl Connection {
         &self,
         py: Python<'_>,
         dsn: String,
-        fd: i32,
+        fd: event_loop::RawSocket,
         unix: bool,
         host: String,
         port: u16,
@@ -656,6 +656,14 @@ impl Connection {
         let (config, warning) = match net::config_for(&dsn, &host, port) {
             Ok((cfg, options, warning)) => (Ok((cfg, options)), warning),
             Err(e) => (Err(e), None),
+        };
+        #[cfg(windows)]
+        let config = if unix {
+            Err(QueryError::Connect(
+                "unix-domain sockets are not supported on Windows".to_owned(),
+            ))
+        } else {
+            config
         };
         self.shared.spawn(async move {
             let host = (!unix).then_some(host.as_str());

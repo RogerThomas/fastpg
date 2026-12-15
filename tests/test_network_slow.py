@@ -10,6 +10,7 @@ behind it wait for it.
 """
 
 import asyncio
+import sys
 import time
 from collections.abc import AsyncIterator
 from contextlib import suppress
@@ -263,6 +264,7 @@ async def test_a_cancel_uses_tls_when_the_connection_does(
         assert time.monotonic() - start < 1
 
 
+@pytest.mark.skipif(sys.platform == "win32", reason="Python has no AF_UNIX on Windows")
 async def test_a_cancel_over_a_unix_socket(unix_dsn: str) -> None:
     async with await fastpg.connect(unix_dsn) as conn:
         start = time.monotonic()
@@ -273,6 +275,10 @@ async def test_a_cancel_over_a_unix_socket(unix_dsn: str) -> None:
         assert time.monotonic() - start < 1
 
 
+@pytest.mark.skipif(
+    sys.platform == "win32",
+    reason="Windows still accepts connections to a full listen queue",
+)
 async def test_a_cancel_to_an_unreachable_address_gives_up_after_connect_timeout(
     proxied_dsn: str,
     fault_proxy: FaultProxy,

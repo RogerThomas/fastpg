@@ -9,23 +9,45 @@
 //! [`Mailbox::take_into`] reads the bytes and disarms. A burst of wakes costs one byte.
 
 use std::io::{self, Read, Write};
+#[cfg(windows)]
+use std::net::TcpStream as Stream;
+#[cfg(unix)]
 use std::os::fd::{AsRawFd, RawFd};
-use std::os::unix::net::UnixStream;
+#[cfg(unix)]
+use std::os::unix::net::UnixStream as Stream;
+#[cfg(windows)]
+use std::os::windows::io::{AsRawSocket, RawSocket};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, PoisonError};
 
 pub struct Mailbox<T> {
     items: Mutex<Vec<T>>,
     armed: Arc<AtomicBool>,
-    tx: UnixStream,
-    rx: UnixStream,
+    tx: Stream,
+    rx: Stream,
 }
 
 /// Wakes a mailbox's consumer from another thread (`event_loop.rs` uses it for task wakes
 /// that happen off the loop thread).
 pub struct Poker {
-    tx: UnixStream,
+    tx: Stream,
     armed: Arc<AtomicBool>,
+}
+
+/// A connected loopback TCP pair, as Python's `socket.socketpair()` makes on Windows.
+#[cfg(windows)]
+fn loopback_pair() -> io::Result<(Stream, Stream)> {
+    let listener = std::net::TcpListener::bind((std::net::Ipv4Addr::LOCALHOST, 0))?;
+    let tx = Stream::connect(listener.local_addr()?)?;
+    let (rx, peer) = listener.accept()?;
+    // Another local process could have connected first.
+    if peer != tx.local_addr()? {
+        return Err(io::Error::other(
+            "unexpected peer connection to the mailbox socket",
+        ));
+    }
+    tx.set_nodelay(true)?;
+    Ok((tx, rx))
 }
 
 impl Poker {
@@ -38,7 +60,10 @@ impl Poker {
 
 impl<T> Mailbox<T> {
     pub fn new() -> io::Result<Self> {
-        let (tx, rx) = UnixStream::pair()?;
+        #[cfg(unix)]
+        let (tx, rx) = Stream::pair()?;
+        #[cfg(windows)]
+        let (tx, rx) = loopback_pair()?;
         tx.set_nonblocking(true)?;
         rx.set_nonblocking(true)?;
         Ok(Self {
@@ -50,8 +75,15 @@ impl<T> Mailbox<T> {
     }
 
     /// File descriptor to register with `loop.add_reader`.
+    #[cfg(unix)]
     pub fn fileno(&self) -> RawFd {
         self.rx.as_raw_fd()
+    }
+
+    /// Socket handle to register with `loop.add_reader`.
+    #[cfg(windows)]
+    pub fn fileno(&self) -> RawSocket {
+        self.rx.as_raw_socket()
     }
 
     pub fn poker(&self) -> io::Result<Poker> {

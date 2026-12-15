@@ -7,6 +7,7 @@ tests/smoke.py`.
 
 import asyncio
 import os
+import sys
 from importlib.metadata import distribution
 from pathlib import Path
 
@@ -45,7 +46,11 @@ async def _check_queries(dsn: str) -> None:
 
 def main() -> None:
     _check_installed()
-    asyncio.run(_check_queries(os.environ["FASTPG_DSN"]))
+    # fastpg refuses the proactor loop, Windows' default.
+    asyncio.run(
+        _check_queries(os.environ["FASTPG_DSN"]),
+        loop_factory=asyncio.SelectorEventLoop if sys.platform == "win32" else None,
+    )
 
 
 if __name__ == "__main__":

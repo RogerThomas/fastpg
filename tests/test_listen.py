@@ -16,6 +16,7 @@ import msgspec
 import pydantic
 import pytest
 from conftest import LoopErrors
+from faults import run_on_selector_loop
 
 import fastpg
 
@@ -643,13 +644,13 @@ def test_use_from_another_loop_is_refused(
     use: Callable[[fastpg.Connection | fastpg.Pool], Coroutine[Any, Any, None]],
     target: int,
 ) -> None:
-    loop = asyncio.new_event_loop()
+    loop = asyncio.SelectorEventLoop()
     try:
         holder: list[object] = []
         loop.run_until_complete(_open_into(dsn, holder))
         conn, pool = cast(fastpg.Connection, holder[0]), cast(fastpg.Pool, holder[1])
         with pytest.raises(fastpg.InterfaceError, match="belongs to a different event loop"):
-            asyncio.run(use(conn if target == 0 else pool))
+            run_on_selector_loop(use(conn if target == 0 else pool))
         assert pool.stats().acquired == 0
         loop.run_until_complete(use(conn if target == 0 else pool))  # on its own loop, it works
         loop.run_until_complete(conn.close())
@@ -659,7 +660,7 @@ def test_use_from_another_loop_is_refused(
 
 
 def test_a_listener_used_from_another_loop_is_refused(dsn: str) -> None:
-    loop = asyncio.new_event_loop()
+    loop = asyncio.SelectorEventLoop()
     try:
         holder: list[object] = []
         loop.run_until_complete(_open_into(dsn, holder))
@@ -667,7 +668,7 @@ def test_a_listener_used_from_another_loop_is_refused(dsn: str) -> None:
         block = conn.listen("channel")
         listener = loop.run_until_complete(block.__aenter__())
         with pytest.raises(fastpg.InterfaceError, match="belongs to a different event loop"):
-            asyncio.run(_anext(listener))
+            run_on_selector_loop(_anext(listener))
         loop.run_until_complete(conn.notify("channel", "payload"))
         assert loop.run_until_complete(anext(listener)).payload == "payload"
         loop.run_until_complete(block.__aexit__(None, None, None))
