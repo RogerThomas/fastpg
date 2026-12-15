@@ -4,14 +4,15 @@ Every error fastpg raises is a `fastpg.FastPGError`.
 Errors from the server get a class that says what went wrong:
 
 ```python
-await conn.execute_script("CREATE TEMP TABLE members (email text CONSTRAINT members_key UNIQUE)")
-await conn.execute("INSERT INTO members VALUES ($1)", "a@example.com")
+async with await fastpg.create_pool(dsn) as pool:
+    await pool.execute_script("CREATE TABLE members (email text CONSTRAINT members_key UNIQUE)")
+    await pool.execute("INSERT INTO members VALUES ($1)", "a@example.com")
 
-try:
-    await conn.execute("INSERT INTO members VALUES ($1)", "a@example.com")
-except fastpg.UniqueViolationError as e:
-    print(e.constraint_name)  # members_key
-    print(e.detail)  # Key (email)=(a@example.com) already exists.
+    try:
+        await pool.execute("INSERT INTO members VALUES ($1)", "a@example.com")
+    except fastpg.UniqueViolationError as e:
+        print(e.constraint_name)  # members_key
+        print(e.detail)  # Key (email)=(a@example.com) already exists.
 ```
 
 The connection stays usable after a server error.

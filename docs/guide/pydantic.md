@@ -20,8 +20,9 @@ class Person(pydantic.BaseModel):
 
 
 query = "SELECT id, name, created_at FROM people WHERE id = $1"
-person = await conn.select_one(query, 3, into=Person)
-print(person.account_id, person.name)  # 3 person-3
+async with await fastpg.create_pool(dsn) as pool:
+    person = await pool.select_one(query, 3, into=Person)
+    print(person.account_id, person.name)  # 3 person-3
 ```
 
 Each column fills the field with the same alias, or the same name if it has no alias.

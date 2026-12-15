@@ -20,10 +20,13 @@ class Person(msgspec.Struct):
 
 
 query = "SELECT id, name, email, balance, created_at FROM people WHERE id = $1"
-person = await conn.select_one(query, 1, into=Person)
-print(person.name, person.balance, person.created_at)
-# person-1 0.37 2024-01-01 00:01:01+00:00
+async with await fastpg.create_pool(dsn) as pool:
+    person = await pool.select_one(query, 1, into=Person)
+    print(person.name, person.balance, person.created_at)
+    # person-1 0.37 2024-01-01 00:01:01+00:00
 ```
+
+The examples below run inside the same `async with` block.
 
 `select_many(..., into=Person)` returns a `list[Person]`, and type checkers know it.
 
@@ -44,7 +47,7 @@ class Contact(msgspec.Struct, rename={"display_name": "name"}):
 
 
 query = "SELECT id, name FROM people WHERE id <= $1 ORDER BY id"
-print(await conn.select_many(query, 2, into=Contact))
+print(await pool.select_many(query, 2, into=Contact))
 # [Contact(display_name='person-1', verified=False), Contact(display_name='person-2', verified=False)]
 ```
 
@@ -85,7 +88,7 @@ class Adult(msgspec.Struct):
 
 
 query = "SELECT name, age FROM people WHERE id = $1"
-print(await conn.select_one(query, 1, into=Adult))  # Adult(name='person-1', age=19)
+print(await pool.select_one(query, 1, into=Adult))  # Adult(name='person-1', age=19)
 ```
 
 A Struct with plain fields is built directly, which is fastest.
@@ -95,7 +98,7 @@ It then raises `UnsupportedTypeError` instead of validating:
 
 ```python
 try:
-    await conn.select_one(query, 1, into=Adult, strategy="direct")
+    await pool.select_one(query, 1, into=Adult, strategy="direct")
 except fastpg.UnsupportedTypeError as e:
     print(e)  # strategy='direct' unavailable: Adult.age: constraints {'ge': 18} need msgspec validation
 ```
@@ -107,7 +110,7 @@ Defaults and `__post_init__` work as usual.
 `into=dict` gives each row as a dict, keyed by column name:
 
 ```python
-row = await conn.select_one("SELECT id, name, email FROM people WHERE id = $1", 7, into=dict)
+row = await pool.select_one("SELECT id, name, email FROM people WHERE id = $1", 7, into=dict)
 print(row)  # {'id': 7, 'name': 'person-7', 'email': None}
 ```
 
@@ -126,7 +129,7 @@ class NameAge(NamedTuple):
 
 
 query = "SELECT age, name FROM people WHERE id = $1"
-print(await conn.select_one(query, 3, into=NameAge))  # NameAge(name='person-3', age=21, verified=False)
+print(await pool.select_one(query, 3, into=NameAge))  # NameAge(name='person-3', age=21, verified=False)
 ```
 
 ## Good to know

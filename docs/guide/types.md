@@ -68,7 +68,8 @@ For both, cast to and from `text` in SQL:
 
 ```python
 query = "SELECT ($1::text::interval * 2)::text"
-print(await conn.select_one(query, "36 hours"))  # ('72:00:00',)
+async with await fastpg.create_pool(dsn) as pool:
+    print(await pool.select_one(query, "36 hours"))  # ('72:00:00',)
 ```
 
 Some values of supported types can't be read either. They raise `DecodeError`:

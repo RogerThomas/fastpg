@@ -14,6 +14,7 @@ nav:
   - Getting started: guide/getting-started.md
   - Guides:
       - Connecting: guide/connecting.md
+      - Connection: guide/connection.md
       - Queries: guide/queries.md
       - Types: guide/types.md
       - Structs: guide/structs.md
