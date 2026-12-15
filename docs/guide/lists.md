@@ -27,9 +27,12 @@ query = """
 SELECT age, array_agg(name ORDER BY id) AS names, array_agg(email ORDER BY id) AS emails
 FROM people WHERE id <= 110 AND age = 60 GROUP BY age
 """
-print(await conn.select_many(query, into=AgeGroup))
-# [AgeGroup(age=60, names=['person-42', 'person-102'], emails=[None, 'person102@example.com'])]
+async with await fastpg.create_pool(dsn) as pool:
+    print(await pool.select_many(query, into=AgeGroup))
+    # [AgeGroup(age=60, names=['person-42', 'person-102'], emails=[None, 'person102@example.com'])]
 ```
+
+The examples below run inside the same `async with` block.
 
 ## Sending lists
 
@@ -38,7 +41,7 @@ A list is sent as an array where the query takes an array, and as JSON where it 
 
 ```python
 query = "SELECT id FROM people WHERE id = ANY($1) ORDER BY id"
-print(await conn.select_many(query, [3, 8, 42]))  # [(3,), (8,), (42,)]
+print(await pool.select_many(query, [3, 8, 42]))  # [(3,), (8,), (42,)]
 ```
 
 ## Grouping rows
@@ -59,7 +62,7 @@ class Cohort(msgspec.Struct):
 query = """
 SELECT age, name AS names FROM people WHERE id <= 110 AND age IN (60, 61) ORDER BY age, id
 """
-print(await conn.select_and_group(query, into=Cohort))
+print(await pool.select_and_group(query, into=Cohort))
 # [Cohort(age=60, names=['person-42', 'person-102']), Cohort(age=61, names=['person-43', 'person-103'])]
 ```
 
@@ -85,9 +88,9 @@ class Order(msgspec.Struct):
     items: list[Item]
 
 
-await conn.execute_script("""
-CREATE TEMP TABLE orders (id int PRIMARY KEY);
-CREATE TEMP TABLE order_items (order_id int, sku text, qty int);
+await pool.execute_script("""
+CREATE TABLE orders (id int PRIMARY KEY);
+CREATE TABLE order_items (order_id int, sku text, qty int);
 INSERT INTO orders VALUES (1), (2);
 INSERT INTO order_items VALUES (1, 'pen', 2), (1, 'ink', 1);
 """)
@@ -96,6 +99,6 @@ SELECT o.id, i.sku AS items__sku, i.qty AS items__qty
 FROM orders o LEFT JOIN order_items i ON i.order_id = o.id
 ORDER BY o.id, i.sku
 """
-print(await conn.select_and_group(query, into=Order))
+print(await pool.select_and_group(query, into=Order))
 # [Order(id=1, items=[Item(sku='ink', qty=1), Item(sku='pen', qty=2)]), Order(id=2, items=[])]
 ```
