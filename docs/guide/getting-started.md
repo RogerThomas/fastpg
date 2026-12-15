@@ -56,8 +56,14 @@ Settings not in the connection string come from the `PG*` environment variables,
 
 ## One connection or a pool?
 
-* **One [connection](connection.md)** for a script or a job that runs one query at a time.
-* **A [pool](pool.md)** for an app that serves many requests at once, such as a web app.
+| You need | Use |
+|---|---|
+| to serve many requests at once, e.g. a web app | a [pool](pool.md) |
+| transactions in several tasks at the same time | a pool: a connection runs one transaction at a time |
+| to carry on after a lost connection | a pool: it opens new connections |
+| slow queries not to hold up the others | a pool: it sends queries to idle connections |
+| `SET`, temporary tables or advisory locks | a [connection](connection.md), or `pool.acquire()` |
+| a script or a one-off job | either; a connection is simplest |
 
 Both have the same query methods.
 
@@ -69,7 +75,6 @@ async with await fastpg.create_pool(dsn) as pool:
 
 ## Reading the other pages
 
-The other pages show only the body of `main()`.
-In them, `conn` is an open connection and `dsn` is the DSN above.
+The other pages show only the body of `main()`, and `dsn` is the DSN above.
 
 Next: [Queries](queries.md).

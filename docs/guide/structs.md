@@ -65,12 +65,10 @@ A `NULL` in a field that isn't `| None` raises `NullValueError`.
 
 Fields can be `bool`, `int`, `float`, `str`, `bytes`, `datetime`, `date`, `time`,
 `uuid.UUID`, `decimal.Decimal` or `Any`, each optionally `| None`.
-A `list[X]` field takes an array of values that fit `X`; use `list[X | None]` if the array
-can hold `NULL`s.
-A `json` or `jsonb` column can also fill a list, a dict or a nested Struct.
-See [Types](types.md) for which column fills which field.
-
-See [Arrays and grouping](lists.md) for reading one-to-many data into list fields.
+A `json` or `jsonb` column can also fill a list, a dict or a nested Struct, or a `str` with
+the raw JSON text.
+See [Types](types.md) for which column fills which field, and
+[Arrays and grouping](lists.md) for `list[X]` fields.
 
 ## Validation
 
@@ -131,8 +129,3 @@ class NameAge(NamedTuple):
 query = "SELECT age, name FROM people WHERE id = $1"
 print(await pool.select_one(query, 3, into=NameAge))  # NameAge(name='person-3', age=21, verified=False)
 ```
-
-## Good to know
-
-* A `str` field filled from a `json` or `jsonb` column gets the raw JSON text.
-* Every decoding error is a `fastpg.DecodeError`. See [Errors](errors.md).
