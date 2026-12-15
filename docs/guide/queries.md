@@ -3,16 +3,19 @@
 A connection, a pool and a transaction all have the same query methods.
 
 ```python
-row = await conn.select_one("SELECT id, name, email FROM people WHERE id = $1", 7)
-print(row)  # (7, 'person-7', None)
+async with await fastpg.create_pool(dsn) as pool:
+    row = await pool.select_one("SELECT id, name, email FROM people WHERE id = $1", 7)
+    print(row)  # (7, 'person-7', None)
 
-rows = await conn.select_many("SELECT id, age FROM people WHERE id <= $1 ORDER BY id", 3)
-print(rows)  # [(1, 19), (2, 20), (3, 21)]
+    rows = await pool.select_many("SELECT id, age FROM people WHERE id <= $1 ORDER BY id", 3)
+    print(rows)  # [(1, 19), (2, 20), (3, 21)]
 
-await conn.execute_script("CREATE TEMP TABLE notes (id int, body text)")
-count = await conn.execute("INSERT INTO notes VALUES ($1, $2)", 1, "first")
-print(count)  # 1
+    await pool.execute_script("CREATE TABLE notes (id int, body text)")
+    count = await pool.execute("INSERT INTO notes VALUES ($1, $2)", 1, "first")
+    print(count)  # 1
 ```
+
+The examples below run inside the same `async with` block.
 
 | method | returns |
 |---|---|
@@ -37,7 +40,7 @@ the query.
 ### `$1`, `$2`, ...
 
 ```python
-row = await conn.select_one("SELECT name FROM people WHERE id = $1", 42)
+row = await pool.select_one("SELECT name FROM people WHERE id = $1", 42)
 print(row)  # ('person-42',)
 ```
 
@@ -53,8 +56,8 @@ class Filter(msgspec.Struct):
 
 
 query = "SELECT name, age FROM people WHERE id = :id AND age >= :min_age"
-print(await conn.select_one(query, params=Filter(id=42, min_age=30)))  # ('person-42', 60)
-print(await conn.select_one(query, params={"id": 42, "min_age": 30}))  # ('person-42', 60)
+print(await pool.select_one(query, params=Filter(id=42, min_age=30)))  # ('person-42', 60)
+print(await pool.select_one(query, params={"id": 42, "min_age": 30}))  # ('person-42', 60)
 ```
 
 `params=` takes a msgspec Struct, a dataclass, a pydantic model or a dict.
@@ -69,7 +72,7 @@ t-string queries need Python 3.14 or newer.
 
 ```python
 person_id, min_age = 42, 30
-row = await conn.select_one(
+row = await pool.select_one(
     t"SELECT name, age FROM people WHERE id = {person_id} AND age >= {min_age}"
 )
 print(row)  # ('person-42', 60)
@@ -80,7 +83,7 @@ For a table or column name, wrap it in `fastpg.Identifier`:
 ```python
 table = fastpg.Identifier("public", "people")
 column = fastpg.Identifier("name")
-print(await conn.select_one(t"SELECT {column} FROM {table} WHERE id = {5}"))  # ('person-5',)
+print(await pool.select_one(t"SELECT {column} FROM {table} WHERE id = {5}"))  # ('person-5',)
 ```
 
 You can build a query from smaller t-strings:
@@ -88,7 +91,7 @@ You can build a query from smaller t-strings:
 ```python
 min_age, max_id = 70, 100
 where = t"age >= {min_age} AND id <= {max_id}"
-rows = await conn.select_many(t"SELECT id, age FROM people WHERE {where} ORDER BY id LIMIT {2}")
+rows = await pool.select_many(t"SELECT id, age FROM people WHERE {where} ORDER BY id LIMIT {2}")
 print(rows)  # [(52, 70), (53, 71)]
 ```
 
@@ -108,7 +111,7 @@ from typing import LiteralString, cast
 
 columns = ", ".join(["id", "name"])
 query = f"SELECT {columns} FROM people WHERE id = $1"
-print(await conn.select_one(cast(LiteralString, query), 5))  # (5, 'person-5')
+print(await pool.select_one(cast(LiteralString, query), 5))  # (5, 'person-5')
 ```
 
 ## Types
