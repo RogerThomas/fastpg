@@ -275,6 +275,10 @@ async def test_a_cancel_over_a_unix_socket(unix_dsn: str) -> None:
         assert time.monotonic() - start < 1
 
 
+@pytest.mark.skipif(
+    sys.platform == "win32",
+    reason="Windows still accepts connections to a full listen queue",
+)
 async def test_a_cancel_to_an_unreachable_address_gives_up_after_connect_timeout(
     proxied_dsn: str,
     fault_proxy: FaultProxy,
