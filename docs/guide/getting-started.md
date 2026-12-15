@@ -56,7 +56,7 @@ Settings not in the connection string come from the `PG*` environment variables,
 
 ## One connection or a pool?
 
-* **One connection** for a script or a job that runs one query at a time.
+* **One [connection](connection.md)** for a script or a job that runs one query at a time.
 * **A [pool](pool.md)** for an app that serves many requests at once, such as a web app.
 
 Both have the same query methods.
