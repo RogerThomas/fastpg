@@ -1,0 +1,15 @@
+== dirty limits of a 16 GB box
+vm.dirty_bytes = 3221225472
+vm.dirty_background_bytes = 1610612736
+RESULT fastpg c=10 2,195,619 rows/s 219.6 copies/s p50 39.6 ms p99 162.9 ms client 588 us/copy | machine user 13% sys 2% idle 61% iowait 24% steal 0% disk 131 MB/s table 93.1 B/row
+RESULT asyncpg c=10 2,948,212 rows/s 294.8 copies/s p50 27.5 ms p99 119.5 ms client 1,826 us/copy | machine user 20% sys 3% idle 58% iowait 19% steal 0% disk 130 MB/s table 93.1 B/row
+RESULT asyncpg c=10 3,089,269 rows/s 308.9 copies/s p50 27.3 ms p99 112.1 ms client 1,832 us/copy | machine user 21% sys 3% idle 58% iowait 18% steal 0% disk 125 MB/s table 93.1 B/row
+RESULT fastpg c=10 2,834,922 rows/s 283.5 copies/s p50 28.2 ms p99 167.0 ms client 562 us/copy | machine user 15% sys 2% idle 60% iowait 23% steal 0% disk 137 MB/s table 93.1 B/row
+== roomy dirty limits
+vm.dirty_ratio = 60
+vm.dirty_background_ratio = 40
+vm.dirty_bytes = 0
+RESULT fastpg c=10 9,405,663 rows/s 940.6 copies/s p50 8.3 ms p99 49.0 ms client 586 us/copy | machine user 55% sys 6% idle 32% iowait 7% steal 0% disk 58 MB/s table 93.1 B/row
+RESULT asyncpg c=10 5,591,582 rows/s 559.2 copies/s p50 14.3 ms p99 28.7 ms client 1,787 us/copy | machine user 39% sys 5% idle 54% iowait 3% steal 0% disk 7 MB/s table 93.1 B/row
+RESULT asyncpg c=10 4,974,795 rows/s 497.5 copies/s p50 14.5 ms p99 46.1 ms client 1,801 us/copy | machine user 34% sys 5% idle 54% iowait 7% steal 0% disk 55 MB/s table 93.1 B/row
+RESULT fastpg c=10 10,351,925 rows/s 1,035.2 copies/s p50 8.0 ms p99 45.4 ms client 556 us/copy | machine user 59% sys 7% idle 28% iowait 5% steal 0% disk 63 MB/s table 93.1 B/row

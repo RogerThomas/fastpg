@@ -1,0 +1,8 @@
+vm.dirty_ratio = 20
+vm.dirty_background_ratio = 10
+1-pg_type          fastpg    3,142,724 rows/s     5,044 q/s | asyncpg    2,760,700 rows/s     4,431 q/s | x1.14 
+2-generate_series  fastpg    8,369,900 rows/s     8,370 q/s | asyncpg    7,620,200 rows/s     7,620 q/s | x1.10 
+3-large_object     fastpg    2,485,010 rows/s    24,850 q/s | asyncpg    2,586,450 rows/s    25,864 q/s | x0.96 
+5-copyfrom         fastpg    3,261,000 rows/s       326 q/s | asyncpg    4,211,000 rows/s       421 q/s | x0.77 
+6-batch            fastpg    1,367,800 rows/s     1,368 q/s | asyncpg      971,800 rows/s       972 q/s | x1.41 
+7-oneplusone       fastpg      145,484 rows/s   145,484 q/s | asyncpg      109,936 rows/s   109,936 q/s | x1.32 
